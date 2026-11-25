@@ -167,7 +167,11 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
       review.comments.unshift({ id: crypto.randomUUID(), author: "مستخدم العرض", body: command.comment, createdAt: fixedDemoTime(), kind: command.status === "CORRECTION_REQUESTED" ? "CORRECTION" : "DECISION" });
       review.timeline.unshift({ id: crypto.randomUUID(), label: statusLabel(command.status), at: fixedDemoTime(), actor: "مستخدم العرض" });
       if (command.status === "RESUBMITTED") document.versions.push({ id: `${document.id}-v${document.versions.length + 1}`, version: document.versions.length + 1, createdAt: fixedDemoTime(), createdBy: "ممثل الشركة التجريبي", note: command.comment, fileLabel: "corrected-sample.pdf" });
-      draft.notifications.unshift({ id: crypto.randomUUID(), organizationId: review.organizationId, text: `${document.title}: ${statusLabel(command.status)}`, read: false, createdAt: fixedDemoTime() });
+      draft.notifications.unshift({
+        id: crypto.randomUUID(), organizationId: review.organizationId,
+        text: `${document.title}: ${statusLabel(command.status)}`, read: false, createdAt: fixedDemoTime(),
+        review: { documentTitle: document.title, status: command.status },
+      });
       draft.audit.unshift({ id: crypto.randomUUID(), organizationId: review.organizationId, action: `DEMO_REVIEW_${command.status}`, actor: "مستخدم العرض", at: fixedDemoTime() });
     });
   }

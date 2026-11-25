@@ -2,6 +2,8 @@
 
 Open the demo and select Arabic, English or bilingual mode. On mobile the selector sits in the navigation drawer. Use the synthetic fixtures throughout.
 
+Open the notification bell to see messages for the active company and shared demo notices. Switching companies updates the list. Review decisions are rendered in the selected language.
+
 | Journey | What to demonstrate |
 |---|---|
 | Company Owner | Follow the evidence behind a finding, understand what is under review, and see how the issue is confirmed or reopened. |

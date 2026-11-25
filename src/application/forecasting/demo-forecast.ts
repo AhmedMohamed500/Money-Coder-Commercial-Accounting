@@ -22,10 +22,21 @@ export function makeForecastPreset(base: ForecastAssumptions, kind: ForecastCase
 }
 
 export function parseForecastMoney(value: string) {
-  value = value.replace(/[٠-٩]/gu, digit => String(digit.charCodeAt(0) - 0x660)).replace("٫", ".");
+  value = normalizeForecastDigits(value).replace("٫", ".");
   if (!/^\d{1,8}(?:\.\d{1,2})?$/u.test(value)) return undefined;
   const [major, fraction = ""] = value.split(".");
   return Number(major) * 100 + Number(fraction.padEnd(2, "0"));
+}
+
+export function parseForecastInteger(value: string, maximum: number) {
+  const normalized = normalizeForecastDigits(value);
+  if (!/^\d{1,3}$/u.test(normalized)) return undefined;
+  const parsed = Number(normalized);
+  return parsed <= maximum ? parsed : undefined;
+}
+
+function normalizeForecastDigits(value: string) {
+  return value.replace(/[٠-٩۰-۹]/gu, digit => String(digit.charCodeAt(0) & 0x0f));
 }
 
 export function previewForecast(input: ForecastAssumptions): ForecastResult {

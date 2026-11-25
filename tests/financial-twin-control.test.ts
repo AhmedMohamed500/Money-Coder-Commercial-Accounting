@@ -98,6 +98,35 @@ describe("Financial Twin and deterministic control workflow", () => {
     expect(guardianMetrics(adapter.snapshot(), "org-nile").verifiedRecoveryMinor).toBe(0);
     await adapter.reverseJournal(journalId, "اختبار عكس التصحيح");
     expect(adapter.snapshot().findings.find(item => item.id === finding.id)?.status).toBe("REOPENED");
+    await adapter.switchRole("COMPANY_ACCOUNTANT");
+    const replacementId = await adapter.proposeFindingCorrection(finding.id);
+    expect(replacementId).not.toBe(journalId);
+    await adapter.submitJournal(replacementId);
+    await adapter.switchRole("FINANCE_MANAGER");
+    await adapter.approveJournal(replacementId);
+    await adapter.switchRole("SENIOR_ACCOUNTANT");
+    await adapter.postJournal(replacementId);
+    await adapter.revalidateFinding(finding.id);
+    expect(adapter.snapshot().findings.find(item => item.id === finding.id)).toMatchObject({
+      status: "RESOLVED", revalidationEvidenceReferences: [replacementId],
+    });
+  });
+
+  it("reopens a resolved ERP finding when its correction snapshot is rolled back", async () => {
+    const adapter = new InMemoryDemoAdapter();
+    await buildControlledSnapshot(adapter, "ODOO");
+    const finding = adapter.snapshot().findings.find(item => item.ruleId === "BNK-001")!;
+    const batchId = await adapter.loadSyntheticErpCorrection(finding.id);
+    await adapter.applyImportMappings(batchId, suggestedAccountMappings("org-nile"));
+    await adapter.validateImportBatch(batchId);
+    await adapter.confirmImportBatch(batchId);
+    await adapter.revalidateFinding(finding.id);
+    expect(adapter.snapshot().findings.find(item => item.id === finding.id)?.status).toBe("RESOLVED");
+    await adapter.rollbackImportBatch(batchId, "اختبار سحب دليل التصحيح");
+    expect(adapter.snapshot().findings.find(item => item.id === finding.id)).toMatchObject({
+      status: "REOPENED", revalidationResult: "INSUFFICIENT_DATA",
+    });
+    expect(guardianMetrics(adapter.snapshot(), "org-nile").verifiedRecoveryMinor).toBe(0);
   });
 
   it("requires a confirmed external posting snapshot and leaves internal journals untouched", async () => {

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { makeForecastPreset, parseForecastMoney, previewForecast, type ForecastAssumptions, type ForecastCase } from "@/application/forecasting/demo-forecast";
+import { makeForecastPreset, parseForecastInteger, parseForecastMoney, previewForecast, type ForecastAssumptions, type ForecastCase } from "@/application/forecasting/demo-forecast";
 import { Activity, AlertTriangle, Bot, CheckCircle2, ClipboardCheck, Database, FileSearch, Gauge, Link2, Play, RefreshCcw, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
 import { guardianMetrics } from "@/application/control-engine/selectors";
 import { calculateDataQuality, latestOrganizationBatch, latestOrganizationSnapshot } from "@/application/financial-twin/import-engine";
@@ -225,9 +225,7 @@ function ForecastEditor({ base }: { base: ForecastAssumptions }) {
   const read = (field: typeof assumptionFields[number]) => {
     const value = displayed(field);
     if (field.unit === "money") return parseForecastMoney(value);
-    if (!/^\d{1,3}$/u.test(value)) return undefined;
-    const parsed = Number(value);
-    return parsed <= (field.unit === "percent" ? 100 : 365) ? parsed : undefined;
+    return parseForecastInteger(value, field.unit === "percent" ? 100 : 365);
   };
   const parsed = assumptionFields.map(field => ({ ...field, value: read(field) }));
   const valid = parsed.every(field => field.value !== undefined);

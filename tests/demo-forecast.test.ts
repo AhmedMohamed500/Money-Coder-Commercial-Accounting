@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeForecastPreset, parseForecastMoney, previewForecast } from "@/application/forecasting/demo-forecast";
+import { makeForecastPreset, parseForecastInteger, parseForecastMoney, previewForecast } from "@/application/forecasting/demo-forecast";
 
 const base = {
   expectedSalesMinor: 365_000, costOfSalesPercent: 40, operatingExpensesMinor: 50_000,
@@ -11,6 +11,13 @@ describe("synthetic annual forecast", () => {
     expect(parseForecastMoney("120.03")).toBe(12003);
     expect(parseForecastMoney("1e6")).toBeUndefined();
     expect(parseForecastMoney("0.003")).toBeUndefined();
+  });
+
+  it("accepts localized input for amounts, percentages and days", () => {
+    expect(parseForecastMoney("١٢٠٫٠٣")).toBe(12003);
+    expect(parseForecastMoney("۱۲۰٫۰۳")).toBe(12003);
+    expect(parseForecastInteger("٣٦٥", 365)).toBe(365);
+    expect(parseForecastInteger("١٠١", 100)).toBeUndefined();
   });
 
   it("separates operating profit from collection and supplier payment timing", () => {

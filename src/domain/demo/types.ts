@@ -176,6 +176,7 @@ export interface DemoNotification {
   text: string;
   read: boolean;
   createdAt: string;
+  review?: { documentTitle: string; status: ReviewStatus };
 }
 
 export interface DemoState {

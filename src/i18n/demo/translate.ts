@@ -8,12 +8,17 @@ const terminology = new Map([
   ...Object.values(financialTerminology).map(term => [term.ar, term.en] as const),
   ...createControlRegistry().map(rule => [rule.nameAr, rule.nameEn] as const),
 ]);
-const templates = Object.entries(englishCopy).filter(([source]) => source.includes("{0}")).map(([source, translation]) => {
-  const pattern = source.split(/(\{\d+\})/u).map(part => /^\{\d+\}$/u.test(part)
-    ? "(.+?)"
-    : part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("");
-  return { pattern: new RegExp(`^${pattern}$`, "u"), translation };
-});
+function compileTemplates(catalog: Readonly<Record<string, string>>) {
+  return Object.entries(catalog).filter(([source]) => source.includes("{0}")).map(([source, translation]) => {
+    const pattern = source.split(/(\{\d+\})/u).map(part => /^\{\d+\}$/u.test(part)
+      ? "(.+?)"
+      : part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("");
+    return { pattern: new RegExp(`^${pattern}$`, "u"), translation };
+  });
+}
+
+const englishTemplates = compileTemplates(englishCopy);
+const arabicTemplates = compileTemplates(arabicCopy);
 
 export function translateDemoText(mode: LanguageDisplayMode, value: string): string;
 export function translateDemoText(mode: LanguageDisplayMode, value: string | null | undefined): string | null | undefined;
@@ -23,9 +28,10 @@ export function translateDemoText(mode: LanguageDisplayMode, value: string | nul
   const label = Object.hasOwn(systemLabels, source) ? systemLabels[source] : undefined;
   if (label) return value.replace(source, () => mode === "EN" ? label[1] : mode === "AR" ? label[0] : `${label[0]} — ${label[1]}`);
   let result = source;
-  if (mode === "AR") result = arabicCopy[source] ?? source;
-  if (mode === "EN" && arabic.test(source)) {
-    result = englishCopy[source] ?? terminology.get(source) ?? source;
+  if (mode === "AR" || (mode === "EN" && arabic.test(source))) {
+    const catalog = mode === "AR" ? arabicCopy : englishCopy;
+    const templates = mode === "AR" ? arabicTemplates : englishTemplates;
+    result = Object.hasOwn(catalog, source) ? catalog[source] : mode === "EN" ? terminology.get(source) ?? source : source;
     if (result === source) {
       for (const { pattern, translation } of templates) {
         const match = pattern.exec(source);

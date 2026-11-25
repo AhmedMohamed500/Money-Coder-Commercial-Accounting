@@ -177,6 +177,14 @@ try {
     if (mode === "EN") {
       await page.getByRole("heading", { name: "Nile Trading — Demo", exact: true }).waitFor();
       await page.getByRole("tab", { name: "ERP Guardian Customer", exact: true }).waitFor();
+      await page.getByLabel("Notifications", { exact: true }).click();
+      const notifications = page.getByRole("region", { name: "Notifications", exact: true });
+      await notifications.getByText("Bank statement ready for review", { exact: true }).waitFor();
+      assert.equal(await notifications.getByText("Document needs correction", { exact: true }).count(), 0);
+      await notifications.getByText(/Approved/).first().waitFor();
+      await page.getByLabel("Notifications", { exact: true }).click();
+      await page.locator(".demo-sidebar nav").getByRole("button", { name: "Company Setup", exact: true }).click();
+      assert.doesNotMatch(await page.locator(".demo-people").innerText(), /[\u0600-\u06ff]/u, "English team cards must display localized names and initials");
       await page.locator(".demo-sidebar nav").getByRole("button", { name: "Financial Forecasting", exact: true }).click();
       const forecast = page.getByTestId("forecast-results");
       await forecast.waitFor();
@@ -194,6 +202,16 @@ try {
       assert.doesNotMatch(await page.locator(".guardian-list").innerText(), /[\u0600-\u06ff]/u, "English control list must use translated rule names");
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: path.join(output, "desktop-guardian-en.png"), fullPage: true });
+    }
+    if (mode === "AR") {
+      await page.getByLabel("الإشعارات", { exact: true }).click();
+      await page.getByRole("region", { name: "الإشعارات" }).getByText("كشف حساب جاهز للمراجعة", { exact: true }).waitFor();
+      await page.getByLabel("الإشعارات", { exact: true }).click();
+      await page.locator(".demo-sidebar nav").getByRole("button", { name: "التخطيط والتوقعات المالية", exact: true }).click();
+      await page.getByLabel("أيام التحصيل", { exact: true }).fill("٣٠");
+      await page.getByTestId("forecast-results").waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: path.join(output, "desktop-forecast-ar.png"), fullPage: true });
     }
   }
 

@@ -16,4 +16,10 @@ describe("demo interface localization", () => {
     expect(translateDemoText("EN", "النيل التجارية — تجريبي")).toBe("Nile Trading — Demo");
     expect(formatFinancialTerm("financialTwin", "BILINGUAL")).toBe("التوأم المالي — Financial Twin");
   });
+
+  it("localizes generated Arabic labels without changing literal identifiers", () => {
+    expect(translateDemoText("AR", "Snapshot v2: 16 سجل")).toBe("اللقطة إصدار 2: 16 سجل");
+    expect(translateDemoText("AR", "إعادة تحقق ERP")).toBe("إعادة التحقق من النظام الخارجي");
+    expect(translateDemoText("AR", "constructor")).toBe("constructor");
+  });
 });
