@@ -1,4 +1,4 @@
-import type { MockAgentResponse, AgentType } from "@/domain/agents/types";
+import type { MockAgentResponse, AgentType, AgentToolCall } from "@/domain/agents/types";
 import type { DemoState, OrganizationId } from "@/domain/demo/types";
 
 export interface AIProviderInput {
@@ -6,6 +6,9 @@ export interface AIProviderInput {
   organizationId: OrganizationId;
   findingId: string;
   agentType: AgentType;
+  signal?: AbortSignal;
+  onToolCall?: (call: AgentToolCall) => void;
+  simulateFailure?: boolean;
 }
 
 /**

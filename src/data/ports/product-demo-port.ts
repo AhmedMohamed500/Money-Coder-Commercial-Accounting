@@ -64,7 +64,9 @@ export interface ProductDemoPort {
   assignFinding(findingId: string, userId: string): Promise<void>;
   transitionFinding(findingId: string, status: Extract<FindingStatus, "UNDER_INVESTIGATION" | "FALSE_POSITIVE" | "RISK_ACCEPTED" | "ESCALATED">, reason: string): Promise<void>;
   addFindingComment(findingId: string, body: string): Promise<void>;
-  runMockAgent(findingId: string, agentType: AgentType): Promise<string>;
+  runMockAgent(findingId: string, agentType: AgentType, options?: { simulateFailure?: boolean }): Promise<string>;
+  cancelMockAgent(runId: string): Promise<void>;
+  retryMockAgent(runId: string): Promise<string>;
   proposeFindingCorrection(findingId: string): Promise<string>;
   revalidateFinding(findingId: string): Promise<void>;
   saveCompanyProfile(input: { tradeName: string; industry: string; currency: "EGP" | "USD" }): Promise<void>;

@@ -86,5 +86,6 @@ export interface ControlFinding {
   resolutionReason?: string;
   revalidationResult?: ControlResultStatus;
   revalidationRunId?: string;
+  revalidationEvidenceReferences?: string[];
 }
 

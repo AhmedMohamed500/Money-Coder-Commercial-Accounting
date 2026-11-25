@@ -6,7 +6,8 @@ import { assertOpenPeriod, assertPermission, assertPostingAccounts, assertUnique
 import { MockAIProvider } from "@/data/adapters/mock-ai/mock-ai-provider";
 import type { ProductDemoPort } from "@/data/ports/product-demo-port";
 import { createDemoFixtures } from "@/demo/fixtures/demo-fixtures";
-import type { AgentType } from "@/domain/agents/types";
+import { isActiveAgentRun, type AgentType } from "@/domain/agents/types";
+import type { AIProvider } from "@/data/ports/ai-provider";
 import { isBalanced, type DemoRole, type DemoSection, type DemoState, type JournalLine, type LanguageDisplayMode, type OrganizationId, type ReviewStatus } from "@/domain/demo/types";
 import type { FindingStatus } from "@/domain/financial-control/types";
 import { isExternalErpSource, type FinancialSourceType } from "@/domain/financial-twin/types";
@@ -18,9 +19,9 @@ const fixedDemoTime = () => "2026-11-20T12:00:00.000Z";
 export class InMemoryDemoAdapter implements ProductDemoPort {
   private state: DemoState;
   private listeners = new Set<() => void>();
-  private aiProvider = new MockAIProvider();
+  private activeAgents = new Map<string, AbortController>();
 
-  constructor(initialState = createDemoFixtures()) {
+  constructor(initialState = createDemoFixtures(), private readonly aiProvider: AIProvider = new MockAIProvider()) {
     this.state = structuredClone(initialState);
   }
 
@@ -47,6 +48,13 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
       const parsed = JSON.parse(stored) as DemoState;
       if (parsed.version === 2 && parsed.persistenceEnabled) {
         parsed.controlRules = createControlRegistry();
+        for (const run of parsed.agentRuns) {
+          if (isActiveAgentRun(run.status)) {
+            run.status = "CANCELLED";
+            run.completedAt = fixedDemoTime();
+            run.error = "انتهت جلسة تشغيل الوكيل. يمكنك إعادة المحاولة.";
+          }
+        }
         this.state = parsed;
         this.listeners.forEach(listener => listener());
       }
@@ -72,6 +80,8 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
     if (!enabled && typeof window !== "undefined") window.localStorage.removeItem(STORAGE_KEY);
   }
   async reset() {
+    for (const controller of this.activeAgents.values()) controller.abort();
+    this.activeAgents.clear();
     const enabled = this.state.persistenceEnabled;
     this.state = createDemoFixtures();
     this.state.persistenceEnabled = enabled;
@@ -321,6 +331,14 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
         lines: entry.lines.map((line, index) => ({ ...line, id: `${reversalId}-line-${index + 1}`, debitMinor: line.creditMinor, creditMinor: line.debitMinor })),
       });
       draft.audit.unshift({ id: crypto.randomUUID(), organizationId: entry.organizationId, action: "DEMO_JOURNAL_REVERSED", actor: draft.currentRole, at: fixedDemoTime() });
+      const finding = draft.findings.find(item => item.id === entry.correctionFindingId);
+      const snapshot = finding && draft.financialSnapshots.find(item => item.id === finding.snapshotId);
+      if (snapshot && draft.importBatches.some(item => item.id === snapshot.batchId && item.status === "CONFIRMED")) {
+        const output = runFinancialControls(draft, snapshot, draft.findings);
+        draft.controlRuns.unshift(output.run);
+        mergeFindings(draft, output.findings);
+        draft.usagePreview.controlExecutions += output.run.results.length;
+      }
     });
     return reversalId;
   }
@@ -404,7 +422,8 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
       throw new Error("لا تتوفر عينة تصحيح ERP لهذه الملاحظة.");
     }
     const organization = this.state.organizations.find(item => item.id === finding.organizationId)!;
-    const existing = this.state.importBatches.find(item => item.correctionOfFindingId === finding.id && item.status !== "ROLLED_BACK");
+    const existing = this.state.importBatches.find(item => item.correctionOfFindingId === finding.id
+      && item.correctsSnapshotId === snapshot?.id && item.status !== "ROLLED_BACK");
     if (existing) return existing.id;
     const records = this.state.normalizedTransactions.filter(item => item.batchId === batch.id && finding.relatedTransactionIds.includes(item.id));
     const debit = records.reduce((sum, item) => sum + item.debitMinor, 0);
@@ -412,7 +431,8 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
       throw new Error("عينة ERP تدعم فقط تصحيح حركة بنكية متوازنة.");
     }
     const sequence = this.state.importBatches.filter(item => item.organizationId === organization.id).length + 1;
-    return this.storeSyntheticImport(createSyntheticErpCorrection(organization, batch, finding.id, records, sequence));
+    const generated = createSyntheticErpCorrection(organization, batch, finding.id, records, sequence);
+    return this.storeSyntheticImport({ ...generated, batch: { ...generated.batch, correctsSnapshotId: snapshot?.id } });
   }
 
   private storeSyntheticImport(generated: ReturnType<typeof createSyntheticImport>) {
@@ -483,6 +503,13 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
       if (batch.status !== "CONFIRMED") throw new Error("يمكن الرجوع عن دفعة مؤكدة فقط.");
       batch.status = "ROLLED_BACK";
       batch.rollbackReason = reason.trim();
+      const snapshotIds = new Set(draft.financialSnapshots.filter(item => item.batchId === batch.id).map(item => item.id));
+      const withdrawnRuns = new Set(draft.controlRuns.filter(item => snapshotIds.has(item.snapshotId)).map(item => item.id));
+      for (const finding of draft.findings.filter(item => item.status === "RESOLVED" && item.revalidationRunId && withdrawnRuns.has(item.revalidationRunId))) {
+        finding.revalidationResult = "INSUFFICIENT_DATA";
+        finding.resolutionReason = "تم الرجوع عن لقطة دليل التصحيح، فأعيد فتح الملاحظة.";
+        transitionFindingRecord(finding, "REOPENED", draft.currentRole, finding.resolutionReason);
+      }
       draft.audit.unshift({ id: crypto.randomUUID(), organizationId: batch.organizationId, action: "DEMO_IMPORT_ROLLED_BACK", actor: draft.currentRole, at: fixedDemoTime() });
     });
   }
@@ -513,6 +540,7 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
     if (!user) throw new Error("المستخدم التجريبي غير موجود.");
     this.commit(draft => {
       const finding = currentFinding(draft, findingId);
+      if (finding.status === "RESOLVED") throw new Error("تم حل الملاحظة بالفعل.");
       finding.assignedUserId = user.id;
       finding.assignedUserName = user.name;
       transitionFindingRecord(finding, "ASSIGNED", draft.currentRole, `تم التعيين إلى ${user.name}.`);
@@ -523,6 +551,9 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
     if (reason.trim().length < 3) throw new Error("اكتب سبب القرار بوضوح.");
     this.commit(draft => {
       const finding = currentFinding(draft, findingId);
+      if (!["DETECTED", "ASSIGNED", "UNDER_INVESTIGATION", "REOPENED", "ESCALATED"].includes(finding.status)) {
+        throw new Error("لا يمكن تغيير قرار الملاحظة من حالتها الحالية.");
+      }
       transitionFindingRecord(finding, status, draft.currentRole, reason.trim());
     });
   }
@@ -535,16 +566,94 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
     });
   }
 
-  async runMockAgent(findingId: string, agentType: AgentType) {
+  async runMockAgent(findingId: string, agentType: AgentType, options?: { simulateFailure?: boolean }) {
+    return this.startAgentRun(findingId, agentType, options?.simulateFailure);
+  }
+
+  private async startAgentRun(findingId: string, agentType: AgentType, simulateFailure?: boolean, retryOf?: string) {
+    this.assertAgentPermission();
     const finding = currentFinding(this.state, findingId);
-    const response = await this.aiProvider.analyzeFinding({ state: this.state, organizationId: this.state.currentOrganizationId, findingId, agentType });
-    const id = `agent-run-${this.state.agentRuns.length + 1}`;
+    if (this.state.agentRuns.some(run => run.findingId === findingId && run.agentType === agentType && isActiveAgentRun(run.status))) {
+      throw new Error("هناك تشغيل جارٍ لهذا الوكيل على الملاحظة نفسها.");
+    }
+    const id = crypto.randomUUID();
+    const controller = new AbortController();
+    const inputState = this.state;
+    this.activeAgents.set(id, controller);
     this.commit(draft => {
-      draft.agentRuns.unshift({ id, organizationId: finding.organizationId, findingId, agentType, status: "COMPLETED", startedAt: fixedDemoTime(), completedAt: fixedDemoTime(), durationMs: response.toolCalls.reduce((sum, item) => sum + item.durationMs, 0), toolCalls: response.toolCalls, output: response.output, evidenceReferences: response.evidenceReferences, limitations: response.limitations, usagePreview: { operations: response.toolCalls.length, externalTokens: 0, estimatedCost: "0.00" } });
+      draft.agentRuns.unshift({
+        id, organizationId: finding.organizationId, findingId, agentType, retryOf, status: "RUNNING",
+        startedAt: fixedDemoTime(), toolCalls: [], output: "", evidenceReferences: [], limitations: [],
+        usagePreview: { operations: 0, externalTokens: 0, estimatedCost: "0.00" },
+      });
       draft.usagePreview.agentRuns += 1;
-      draft.audit.unshift({ id: crypto.randomUUID(), organizationId: finding.organizationId, action: "DEMO_MOCK_AGENT_COMPLETED", actor: `${agentType} — Simulation`, at: fixedDemoTime() });
     });
+    try {
+      const response = await this.aiProvider.analyzeFinding({
+        state: inputState, organizationId: finding.organizationId, findingId, agentType, simulateFailure,
+        signal: controller.signal,
+        onToolCall: call => {
+          if (!this.activeAgents.has(id) || controller.signal.aborted) return;
+          this.commit(draft => {
+            const run = draft.agentRuns.find(item => item.id === id)!;
+            run.toolCalls.push(call);
+            run.usagePreview.operations = run.toolCalls.length;
+          });
+        },
+      });
+      controller.signal.throwIfAborted();
+      this.commit(draft => {
+        const run = draft.agentRuns.find(item => item.id === id)!;
+        run.status = "COMPLETED";
+        run.completedAt = fixedDemoTime();
+        run.durationMs = response.toolCalls.reduce((sum, item) => sum + item.durationMs, 0);
+        run.output = response.output;
+        run.outputEn = response.outputEn;
+        run.evidenceReferences = response.evidenceReferences;
+        run.limitations = response.limitations;
+        run.toolCalls = response.toolCalls;
+        run.usagePreview.operations = run.toolCalls.length;
+        draft.audit.unshift({ id: crypto.randomUUID(), organizationId: finding.organizationId, action: "DEMO_MOCK_AGENT_COMPLETED", actor: `${agentType} — Simulation`, at: fixedDemoTime() });
+      });
+    } catch (cause) {
+      if (this.activeAgents.has(id)) {
+        this.commit(draft => {
+          const run = draft.agentRuns.find(item => item.id === id)!;
+          run.status = controller.signal.aborted ? "CANCELLED" : "FAILED";
+          run.completedAt = fixedDemoTime();
+          if (!controller.signal.aborted) run.error = cause instanceof Error ? cause.message : "تعذر تشغيل الوكيل المحاكى.";
+        });
+      }
+    } finally {
+      this.activeAgents.delete(id);
+    }
     return id;
+  }
+
+  async cancelMockAgent(runId: string) {
+    this.assertAgentPermission();
+    const run = this.currentAgentRun(runId);
+    if (!isActiveAgentRun(run.status)) throw new Error("يمكن إلغاء تشغيل جارٍ فقط.");
+    this.activeAgents.get(runId)?.abort();
+  }
+
+  async retryMockAgent(runId: string) {
+    this.assertAgentPermission();
+    const run = this.currentAgentRun(runId);
+    if (!run.findingId || !["FAILED", "CANCELLED"].includes(run.status)) {
+      throw new Error("أعد محاولة التشغيل الملغى أو الذي فشل فقط.");
+    }
+    return this.startAgentRun(run.findingId, run.agentType, false, runId);
+  }
+
+  private assertAgentPermission() {
+    if (this.state.currentRole === "REVIEWER") throw new Error("هذا الدور يمكنه قراءة سجل الوكيل فقط.");
+  }
+
+  private currentAgentRun(runId: string) {
+    const run = this.state.agentRuns.find(item => item.id === runId && item.organizationId === this.state.currentOrganizationId);
+    if (!run) throw new Error("تشغيل الوكيل لا يخص الشركة الحالية.");
+    return run;
   }
 
   async proposeFindingCorrection(findingId: string) {
@@ -559,7 +668,10 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
     const debit = related.reduce((sum, item) => sum + item.debitMinor, 0);
     const credit = related.reduce((sum, item) => sum + item.creditMinor, 0);
     if (debit !== credit || debit <= 0) throw new Error("الملاحظة لا تحتوي على مجموعة متوازنة صالحة كاقتراح تصحيح.");
-    const reference = `CTRL-${related[0].reference}`;
+    const priorCorrections = this.state.journals.filter(item => item.organizationId === finding.organizationId && item.correctionFindingId === finding.id);
+    if (priorCorrections.some(item => item.status !== "REVERSED")) throw new Error("يوجد بالفعل قيد تصحيح نشط لهذه الملاحظة.");
+    const baseReference = `CTRL-${related[0].reference}`;
+    const reference = priorCorrections.length ? `${baseReference}-R${priorCorrections.length + 1}` : baseReference;
     assertUniqueJournalReference(this.state, finding.organizationId, reference);
     const period = assertOpenPeriod(this.state, finding.organizationId, related[0].transactionDate);
     const id = `demo-control-journal-${this.state.journals.length + 1}`;
@@ -581,7 +693,8 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
     const originalBatch = currentBatch(this.state, original.batchId);
     const external = isExternalErpSource(originalBatch.sourceType);
     const correctionBatch = external && this.state.importBatches.find(item => item.organizationId === finding.organizationId
-      && item.sourceType === originalBatch.sourceType && item.correctionOfFindingId === finding.id && item.status === "CONFIRMED");
+      && item.sourceType === originalBatch.sourceType && item.correctionOfFindingId === finding.id
+      && (!item.correctsSnapshotId || item.correctsSnapshotId === original.id) && item.status === "CONFIRMED");
     const snapshot = external
       ? this.state.financialSnapshots.find(item => correctionBatch && item.batchId === correctionBatch.id && item.version > original.version)
       : original;
@@ -597,6 +710,9 @@ export class InMemoryDemoAdapter implements ProductDemoPort {
       const target = currentFinding(draft, findingId);
       target.revalidationResult = resolved ? "PASSED" : repeated ? "FINDING" : result?.status ?? "DISABLED";
       target.revalidationRunId = output.run.id;
+      target.revalidationEvidenceReferences = resolved
+        ? external ? [...snapshot.recordIds] : target.correctionJournalId ? [target.correctionJournalId] : []
+        : [];
       target.resolutionReason = resolved ? "أكد تشغيل القاعدة أن المخالفة اختفت بعد التصحيح."
         : repeated ? "ما زالت القاعدة تكتشف نفس البصمة بعد التصحيح." : "البيانات أو حالة القاعدة لا تكفي لإثبات حل الملاحظة.";
       transitionFindingRecord(target, resolved ? "RESOLVED" : "REOPENED", "Financial Control Engine — Simulation", target.resolutionReason);

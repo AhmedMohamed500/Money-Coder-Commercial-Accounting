@@ -1,0 +1,36 @@
+import type { LanguageDisplayMode } from "@/domain/demo/types";
+import { financialTerminology } from "@/i18n/terminology/registry";
+import { arabicCopy, englishCopy, systemLabels } from "./catalog";
+
+const arabic = /[\u0600-\u06ff]/u;
+const terminology = new Map(Object.values(financialTerminology).map(term => [term.ar, term.en]));
+const templates = Object.entries(englishCopy).filter(([source]) => source.includes("{0}")).map(([source, translation]) => {
+  const pattern = source.split(/(\{\d+\})/u).map(part => /^\{\d+\}$/u.test(part)
+    ? "(.+?)"
+    : part.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")).join("");
+  return { pattern: new RegExp(`^${pattern}$`, "u"), translation };
+});
+
+export function translateDemoText(mode: LanguageDisplayMode, value: string): string;
+export function translateDemoText(mode: LanguageDisplayMode, value: string | null | undefined): string | null | undefined;
+export function translateDemoText(mode: LanguageDisplayMode, value: string | null | undefined) {
+  if (value == null || !value.trim()) return value;
+  const source = value.trim();
+  const label = Object.hasOwn(systemLabels, source) ? systemLabels[source] : undefined;
+  if (label) return value.replace(source, () => mode === "EN" ? label[1] : mode === "AR" ? label[0] : `${label[0]} — ${label[1]}`);
+  let result = source;
+  if (mode === "AR") result = arabicCopy[source] ?? source;
+  if (mode === "EN" && arabic.test(source)) {
+    result = englishCopy[source] ?? terminology.get(source) ?? source;
+    if (result === source) {
+      for (const { pattern, translation } of templates) {
+        const match = pattern.exec(source);
+        if (match) {
+          result = translation.replace(/\{(\d+)\}/gu, (_, index: string) => translateDemoText(mode, match[Number(index) + 1]));
+          break;
+        }
+      }
+    }
+  }
+  return value.replace(source, () => result);
+}

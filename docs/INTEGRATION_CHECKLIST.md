@@ -59,6 +59,10 @@
 - [ ] Prevent agents from approving, posting, changing permissions or bypassing accounting validation.
 - [ ] Require a different authorized human actor for approval and posting where policy requires it.
 - [ ] Record token/cost metrics without logging prompts or financial payloads containing sensitive data.
+- [ ] Cancel active work idempotently, persist completed tool events, and reject late completion after cancellation.
+- [ ] Link retries to the original failed or cancelled run and preserve both histories.
+- [ ] Restrict ERP-only agents to evidence/snapshot tools; deny internal journal and account reads in that mode.
+- [ ] Reopen findings when corrected evidence is withdrawn or the issue reappears in a newer source snapshot.
 
 ## Documents and reviews
 

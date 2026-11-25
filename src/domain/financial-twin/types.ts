@@ -53,6 +53,7 @@ export interface ImportBatch {
   errorReport: Array<{ recordId: string; errors: string[] }>;
   rollbackReason?: string;
   correctionOfFindingId?: string;
+  correctsSnapshotId?: string;
 }
 
 export function isExternalErpSource(source: FinancialSourceType) {

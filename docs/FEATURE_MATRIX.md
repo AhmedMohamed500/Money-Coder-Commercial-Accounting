@@ -22,8 +22,10 @@
 | Data quality | Deterministic four-dimension score and exception counters | Quality result DTO required | Not implemented | Configurable policy, background execution and trend history |
 | Control registry | 30 versioned rules; 11 executable with honest insufficient-data states | Rule/run/finding resources required | Not implemented | Rule configuration, job runner, evidence persistence and scale testing |
 | Guardian lifecycle | Assignment, investigation, comments, correction, approval, revalidation and resolution | Finding transition commands required | Not implemented | Server workflow, SLAs, notifications, concurrency and audit |
-| Mock agents | Governed local tools, tenant checks, zero external tokens and no posting authority | `AIProvider` boundary documented | Not implemented | Provider governance, redaction, budgets, tool sandbox and approvals |
-| Forecasting | Deterministic read-only base scenario | Forecast resource planned | Not implemented | Scenario CRUD, permissions, assumptions and versioning |
+| Mock agents | Local allowlisted tools, cancellation, failure, linked retry and ordered history | Typed AgentRun, polling and cancellation | Not implemented | Provider governance, redaction, budgets, durable jobs and approvals |
+| Forecasting | Editable, deterministic Best/Base/Worst cases held in the UI session | Forecast resource planned | Not implemented | Scenario storage, permissions, assumptions and versioning |
+| Customer guide | Five role journeys with progress derived from connected fixtures and active-company evidence | Demo-only | Not implemented | Persisted user preferences if approved |
+| Arabic/English | Locale-aware copy, fixtures, terminology, statuses, amounts and layout | Presentation-level locale conversion | Demo only | Translate new server error codes and complete native-speaker review |
 | Integration hub | Status/contract preview only; no credentials | Connector contract planned | Existing n8n remains separate and untouched | Connector runtime, secret vault, sync jobs and observability |
 | ERP-only Guardian | Simulated BNK-001 initial import and confirmed ERP correction snapshot; no write to the internal ledger | Import/snapshot/control commands documented; target-specific ERP proof DTO pending | Not implemented | Source identifiers, revised balances, provenance and replay policy |
 | Commercial value | Synthetic activity and observed exposure; cash recovery is zero in the absence of settlement evidence | Usage events planned | Not implemented | Metering and settlement evidence |

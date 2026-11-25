@@ -20,19 +20,21 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
   const [adapter] = useState(() => new InMemoryDemoAdapter());
   const state = useSyncExternalStore(adapter.subscribe.bind(adapter), adapter.snapshot, adapter.snapshot);
   const [operation, setOperation] = useState<DemoOperationState>({ status: "idle", retryable: false });
+  const requestId = useRef(0);
   const lastAction = useRef<null | { key: DemoOperationKey; action: () => Promise<unknown>; successMessage?: string }>(null);
 
   const execute = useCallback(async <T,>(key: DemoOperationKey, action: () => Promise<T>, successMessage?: string) => {
+    const id = ++requestId.current;
     lastAction.current = { key, action, successMessage };
     setOperation({ status: "loading", key, message: "جارٍ تنفيذ الخطوة التجريبية…", retryable: false });
     try {
       const result = await action();
-      setOperation(key === "navigate"
+      if (id === requestId.current) setOperation(key === "navigate"
         ? { status: "idle", retryable: false }
         : { status: "success", key, message: successMessage ?? "تم تنفيذ الخطوة داخل العرض بنجاح.", retryable: false });
       return { ok: true as const, data: result };
     } catch (cause) {
-      setOperation({ status: "error", key, error: cause instanceof Error ? cause.message : "تعذر تنفيذ الخطوة التجريبية.", retryable: true });
+      if (id === requestId.current) setOperation({ status: "error", key, error: cause instanceof Error ? cause.message : "تعذر تنفيذ الخطوة التجريبية.", retryable: true });
       return { ok: false as const };
     }
   }, []);
@@ -42,7 +44,10 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
     if (previous) await execute(previous.key, previous.action, previous.successMessage);
   }, [execute]);
 
-  const clearFeedback = useCallback(() => setOperation({ status: "idle", retryable: false }), []);
+  const clearFeedback = useCallback(() => {
+    requestId.current++;
+    setOperation({ status: "idle", retryable: false });
+  }, []);
 
   useEffect(() => { void adapter.initialize(); }, [adapter]);
 

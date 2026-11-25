@@ -50,7 +50,7 @@ try {
   await page.getByText("وضع تجريبي — بيانات افتراضية", { exact: false }).first().waitFor();
   assert.equal(await page.locator("html").getAttribute("dir"), "rtl", "demo must render RTL");
 
-  for (const journey of ["مالك الشركة", "مكتب المحاسبة", "المحاسب"]) {
+  for (const journey of ["مالك الشركة", "مكتب المحاسبة", "المحاسب", "مدير المالية", "عميل رقابة ERP"]) {
     const tab = page.getByRole("tab", { name: journey, exact: true });
     await tab.click();
     assert.equal(await tab.getAttribute("aria-selected"), "true", `${journey} journey must activate`);
@@ -106,6 +106,19 @@ try {
   await page.getByText(/أكد تشغيل القاعدة أن المخالفة اختفت/).waitFor();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: path.join(output, "desktop-erp-verified.png"), fullPage: true });
+
+  await navigate(page, "وكلاء الذكاء الاصطناعي");
+  await page.getByRole("button", { name: "تشغيل مع فشل محاكى", exact: true }).click();
+  const failedRun = page.locator('[data-run-status="FAILED"]').first();
+  await failedRun.getByRole("alert").waitFor();
+  await failedRun.getByRole("button", { name: "إعادة تشغيل الوكيل", exact: true }).click();
+  await page.locator('[data-run-status="RUNNING"]').first().getByRole("button", { name: "إلغاء تشغيل الوكيل" }).click();
+  const cancelledRun = page.locator('[data-run-status="CANCELLED"]').first();
+  await cancelledRun.waitFor();
+  await cancelledRun.getByRole("button", { name: "إعادة تشغيل الوكيل", exact: true }).click();
+  await page.locator('[data-run-status="COMPLETED"]').first().waitFor();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: path.join(output, "desktop-agent-history.png"), fullPage: true });
   await roleSelect.selectOption("OFFICE_OWNER");
 
   await navigate(page, "مركز المستندات");
@@ -156,11 +169,31 @@ try {
     assert.equal(blocked.status(), 404, `${route} must return 404 in demo-only mode`);
   }
 
-  const languageSelect = page.getByLabel("لغة المصطلحات");
+  const languageSelect = page.getByTestId("demo-language-desktop");
   for (const [mode, direction, overview] of [["EN", "ltr", "Overview"], ["AR", "rtl", "نظرة عامة"], ["BILINGUAL", "rtl", "نظرة عامة — Overview"]]) {
     await languageSelect.selectOption(mode);
     assert.equal(await page.locator(".demo-app").getAttribute("dir"), direction);
     await page.locator(".demo-sidebar nav").getByRole("button", { name: overview, exact: true }).waitFor();
+    if (mode === "EN") {
+      await page.getByRole("heading", { name: "Nile Trading — Demo", exact: true }).waitFor();
+      await page.getByRole("tab", { name: "ERP Guardian Customer", exact: true }).waitFor();
+      await page.locator(".demo-sidebar nav").getByRole("button", { name: "Financial Forecasting", exact: true }).click();
+      const forecast = page.getByTestId("forecast-results");
+      await forecast.waitFor();
+      const before = await forecast.innerText();
+      await page.getByLabel("Expected revenue", { exact: true }).fill("500000.25");
+      assert.notEqual(await forecast.innerText(), before);
+      await page.getByLabel("Supplier payment days", { exact: true }).fill("366");
+      await page.getByRole("alert").filter({ hasText: "days from 0 to 365" }).waitFor();
+      await page.getByRole("tab", { name: "Best case", exact: true }).click();
+      await forecast.waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: path.join(output, "desktop-forecast-en.png"), fullPage: true });
+      await page.locator(".demo-sidebar nav").getByRole("button", { name: "Guardian Control Center", exact: true }).click();
+      await page.getByRole("heading", { name: "Control findings", exact: true }).waitFor();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: path.join(output, "desktop-guardian-en.png"), fullPage: true });
+    }
   }
 
   const dimensions = await page.evaluate(() => ({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
@@ -181,6 +214,15 @@ try {
   const mobileDimensions = await mobile.evaluate(() => ({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   assert.ok(mobileDimensions.scroll <= mobileDimensions.viewport, `mobile horizontal overflow: ${mobileDimensions.scroll} > ${mobileDimensions.viewport}`);
   await mobile.screenshot({ path: path.join(output, "mobile-office.png"), fullPage: true });
+  await mobile.getByRole("button", { name: "فتح قائمة العرض", exact: true }).click();
+  await mobile.getByTestId("demo-language-mobile").selectOption("EN");
+  await mobile.locator(".demo-sidebar nav").getByRole("button", { name: "Financial Forecasting", exact: true }).click();
+  await mobile.getByTestId("forecast-results").waitFor();
+  assert.equal(await mobile.locator(".demo-app").getAttribute("dir"), "ltr");
+  const englishMobile = await mobile.evaluate(() => ({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+  assert.ok(englishMobile.scroll <= englishMobile.viewport, "English mobile layout overflows");
+  await mobile.evaluate(() => window.scrollTo(0, 0));
+  await mobile.screenshot({ path: path.join(output, "mobile-forecast-en.png"), fullPage: true });
   await mobileContext.close();
 
   assert.deepEqual(externalRequests, [], `demo contacted external origins: ${externalRequests.join(", ")}`);

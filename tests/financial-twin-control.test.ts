@@ -97,7 +97,6 @@ describe("Financial Twin and deterministic control workflow", () => {
     expect(adapter.snapshot().findings.find(item => item.id === finding.id)).toMatchObject({ status: "RESOLVED", revalidationResult: "PASSED" });
     expect(guardianMetrics(adapter.snapshot(), "org-nile").verifiedRecoveryMinor).toBe(0);
     await adapter.reverseJournal(journalId, "اختبار عكس التصحيح");
-    await adapter.runControlSnapshot(finding.snapshotId);
     expect(adapter.snapshot().findings.find(item => item.id === finding.id)?.status).toBe("REOPENED");
   });
 
@@ -124,6 +123,46 @@ describe("Financial Twin and deterministic control workflow", () => {
     expect(checked.findings.find(item => item.id === finding.id)).toMatchObject({ status: "RESOLVED", revalidationRunId: checked.controlRuns[0].id });
     await adapter.runControlSnapshot(snapshotId);
     expect(adapter.snapshot().findings.find(item => item.id === finding.id)?.status).toBe("RESOLVED");
+    const repeated = await buildControlledSnapshot(adapter, "ODOO");
+    expect(repeated.snapshotId).not.toBe(newSnapshotId);
+    const reopened = adapter.snapshot().findings.find(item => item.id === finding.id);
+    expect(reopened).toMatchObject({ status: "REOPENED", snapshotId: repeated.snapshotId });
+    expect(adapter.snapshot().findings.filter(item => item.ruleId === finding.ruleId && item.duplicateFingerprint === finding.duplicateFingerprint)).toHaveLength(1);
+    expect(await adapter.loadSyntheticErpCorrection(finding.id)).not.toBe(update);
+  });
+
+  it("cancels active work and retries with a new linked run", async () => {
+    const adapter = new InMemoryDemoAdapter();
+    await buildControlledSnapshot(adapter);
+    const finding = adapter.snapshot().findings.find(item => item.ruleId === "BNK-001")!;
+    const pending = adapter.runMockAgent(finding.id, "BANK_AGENT");
+    const running = adapter.snapshot().agentRuns[0];
+    expect(running.status).toBe("RUNNING");
+    await adapter.cancelMockAgent(running.id);
+    await pending;
+    expect(adapter.snapshot().agentRuns[0]).toMatchObject({ status: "CANCELLED", output: "" });
+    const retry = await adapter.retryMockAgent(running.id);
+    expect(adapter.snapshot().agentRuns[0]).toMatchObject({ id: retry, retryOf: running.id, status: "COMPLETED" });
+  });
+
+  it("preserves completed and failed tool events for simulated failures", async () => {
+    const adapter = new InMemoryDemoAdapter();
+    await buildControlledSnapshot(adapter, "ODOO");
+    const finding = adapter.snapshot().findings.find(item => item.ruleId === "BNK-001")!;
+    const journals = structuredClone(adapter.snapshot().journals);
+    const failedId = await adapter.runMockAgent(finding.id, "BANK_AGENT", { simulateFailure: true });
+    const run = adapter.snapshot().agentRuns[0];
+    expect(run).toMatchObject({ id: failedId, status: "FAILED", usagePreview: { externalTokens: 0, operations: 2 } });
+    expect(run.toolCalls.map(item => item.status)).toEqual(["COMPLETED", "FAILED"]);
+    await adapter.retryMockAgent(run.id);
+    expect(adapter.snapshot().agentRuns[0].toolCalls.map(item => item.tool)).toEqual(["read_finding_evidence", "read_snapshot_summary"]);
+    expect(adapter.snapshot().journals).toEqual(journals);
+    await adapter.switchOrganization("org-delta");
+    await expect(adapter.retryMockAgent(failedId)).rejects.toThrow();
+    await expect(adapter.runMockAgent(finding.id, "BANK_AGENT")).rejects.toThrow();
+    await adapter.switchOrganization("org-nile");
+    await adapter.switchRole("REVIEWER");
+    await expect(adapter.runMockAgent(finding.id, "BANK_AGENT")).rejects.toThrow();
   });
 
   it("does not resolve when the required rule is disabled", async () => {

@@ -269,4 +269,20 @@ IntegrationPort     catalogs/connections/sync status
 
 See `FINANCIAL_TWIN_ARCHITECTURE.md`, `CONTROL_ENGINE.md`, `AGENTIC_SYSTEM.md`, `ACCOUNTING_MODEL.md` and `SECURITY_AND_DEMO_BOUNDARIES.md` for exact policies and deferred work.
 
-The OpenAPI import and run endpoints are an integration draft. The backend team still needs concrete typed DTOs for batch results, snapshot evidence, ERP corrections and revalidation responses, along with end-to-end contract tests. The current HTTP adapter does not implement this Guardian extension.
+### Guardian V1.1 service contracts
+
+OpenAPI now defines payloads for `FinancialImportBatch`, `AccountMappingInput`, `FinancialSnapshot`, `ControlRun`, `ControlFinding`, `RevalidationResult`, `ExternalCorrectionEvidence` and `AgentRun`. These are integration contracts. The browser continues to use the asynchronous demo port.
+
+| Operation | Integration behavior |
+|---|---|
+| Import and map | Scope imports and posting accounts by the authenticated tenant. Return stable per-row validation codes. Reject stale versions and mapping changes to confirmed batches. |
+| Confirm snapshot | Preserve raw records and mapping/source versions. Store money as exact decimals and serialize the wire value as a decimal string. The local adapter uses integer minor units and maps at the boundary. |
+| Run controls | Read one snapshot, record each rule version and result, and link evidence by type and resource ID. Maintain stable fingerprints to reopen a finding without increasing duplicate exposure. |
+| Internal revalidation | Verify posted, unreversed journal identity, date, accounts and amounts. Persist the run and supporting evidence. |
+| ERP revalidation | Require a newer confirmed source snapshot related to the original finding and snapshot. Resolve record IDs and the posting reference on the server, scope them to the same tenant and source, and confirm the underlying transaction. ERP snapshots are successive observations, not cumulative ledger entries. |
+| Agent run and retry | Persist ordered tool events. A retry from a failed or cancelled run receives a new ID with `retryOf` and uses a new idempotency key. Replay the same request with its original key. |
+| Agent cancellation | Permit authorized cancellation of active work. Preserve prior tool events, prevent late completion from overriding a cancellation and permit polling via `GET /agent-runs/{runId}`. |
+
+Use `403` for an action the actor cannot perform, `404` for unavailable tenant-scoped resources, `409` for state/revision/idempotency conflicts and `422` for invalid business evidence. Use machine-readable error codes and localize user-facing messages at the presentation boundary. Provider credentials, tool implementation details and raw customer payloads belong on the service side.
+
+The current HTTP adapter remains inert for these endpoints. Backend implementation, durable queues, integration contract-server tests, persisted concurrency and provider trust verification remain future work.

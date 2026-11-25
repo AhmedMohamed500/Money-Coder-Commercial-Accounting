@@ -1,5 +1,6 @@
 import type { DemoState, OrganizationId } from "@/domain/demo/types";
 import type { DataQualityMetrics, FinancialSnapshot, ImportBatch, NormalizedFinancialTransaction, RawFinancialRecord } from "@/domain/financial-twin/types";
+import { isExternalErpSource } from "@/domain/financial-twin/types";
 
 export function applyMappings(transactions: NormalizedFinancialTransaction[], mappings: Record<string, string>) {
   return transactions.map(transaction => {
@@ -20,7 +21,9 @@ export function validateImport(batch: ImportBatch, rawRecords: RawFinancialRecor
     item.organizationId === batch.organizationId && item.sourceType === batch.sourceType
     && item.status === "CONFIRMED" && item.id !== batch.id,
   ).map(item => item.id));
-  const confirmedFingerprints = new Set(state.normalizedTransactions
+  // ERP batches represent independent source snapshots. Only rows within the same
+  // snapshot are deduplicated; their amounts never accumulate into the ledger.
+  const confirmedFingerprints = new Set((isExternalErpSource(batch.sourceType) ? [] : state.normalizedTransactions)
     .filter(transaction => confirmedBatches.has(transaction.batchId) && transaction.validationStatus === "VALID")
     .map(transaction => transaction.fingerprint));
   const fingerprintCounts = new Map<string, number>();

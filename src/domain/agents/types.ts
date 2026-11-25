@@ -22,16 +22,23 @@ export interface AgentRun {
   durationMs?: number;
   toolCalls: AgentToolCall[];
   output: string;
+  outputEn?: string;
   evidenceReferences: string[];
   limitations: string[];
   error?: string;
+  retryOf?: string;
   usagePreview: { operations: number; externalTokens: 0; estimatedCost: "0.00" };
 }
 
 export interface MockAgentResponse {
   output: string;
+  outputEn?: string;
   evidenceReferences: string[];
   toolCalls: AgentToolCall[];
   limitations: string[];
+}
+
+export function isActiveAgentRun(status: AgentRunStatus) {
+  return status === "PLANNING" || status === "RUNNING";
 }
 

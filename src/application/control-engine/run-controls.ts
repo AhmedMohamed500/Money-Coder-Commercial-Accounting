@@ -163,9 +163,12 @@ function hasMatchingJournal(state: DemoState, snapshot: FinancialSnapshot, group
   const signature = (accountId: string | undefined, debit: number, credit: number) => `${accountId}|${debit}|${credit}`;
   const expected = group.map(item => signature(item.mappedAccountId, item.debitMinor, item.creditMinor)).sort().join("\n");
   const reference = group[0].reference;
+  const relatedFinding = state.findings.find(item => item.ruleId === "BNK-001"
+    && item.duplicateFingerprint === `${snapshot.organizationId}|${group[0].externalTransactionId}`);
   return state.journals.some(entry => entry.organizationId === snapshot.organizationId
     && entry.status === "POSTED"
-    && (entry.reference === reference || entry.reference === `CTRL-${reference}`)
+    && (entry.reference === reference || entry.reference === `CTRL-${reference}`
+      || (relatedFinding && entry.correctionFindingId === relatedFinding.id))
     && entry.date === group[0].transactionDate
     && entry.lines.map(line => signature(line.accountId, line.debitMinor, line.creditMinor)).sort().join("\n") === expected);
 }
