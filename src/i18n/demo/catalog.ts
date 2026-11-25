@@ -1,4 +1,5 @@
 export const englishCopy: Readonly<Record<string, string>> = {
+  "سبب الاكتشاف": "Original detection reason",
   "يوجد بالفعل قيد تصحيح نشط لهذه الملاحظة.": "An active correction journal already exists for this finding.",
   "حركات بنكية غير مسجلة": "Unrecorded bank transactions",
   "أفضل حالة": "Best case",
@@ -755,6 +756,7 @@ export const englishCopy: Readonly<Record<string, string>> = {
 };
 
 export const arabicCopy: Readonly<Record<string, string>> = {
+  "· Mapping v": "· إصدار الربط ",
   "Rule": "القاعدة",
   "· Version": "· الإصدار",
   "ERP": "النظام الخارجي",

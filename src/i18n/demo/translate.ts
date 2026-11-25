@@ -1,9 +1,13 @@
 import type { LanguageDisplayMode } from "@/domain/demo/types";
 import { financialTerminology } from "@/i18n/terminology/registry";
+import { createControlRegistry } from "@/application/control-engine/control-registry";
 import { arabicCopy, englishCopy, systemLabels } from "./catalog";
 
 const arabic = /[\u0600-\u06ff]/u;
-const terminology = new Map(Object.values(financialTerminology).map(term => [term.ar, term.en]));
+const terminology = new Map([
+  ...Object.values(financialTerminology).map(term => [term.ar, term.en] as const),
+  ...createControlRegistry().map(rule => [rule.nameAr, rule.nameEn] as const),
+]);
 const templates = Object.entries(englishCopy).filter(([source]) => source.includes("{0}")).map(([source, translation]) => {
   const pattern = source.split(/(\{\d+\})/u).map(part => /^\{\d+\}$/u.test(part)
     ? "(.+?)"

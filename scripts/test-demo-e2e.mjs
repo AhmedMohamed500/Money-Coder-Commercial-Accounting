@@ -116,7 +116,7 @@ try {
   const cancelledRun = page.locator('[data-run-status="CANCELLED"]').first();
   await cancelledRun.waitFor();
   await cancelledRun.getByRole("button", { name: "إعادة تشغيل الوكيل", exact: true }).click();
-  await page.locator('[data-run-status="COMPLETED"]').first().waitFor();
+  await page.waitForFunction(() => document.querySelector(".agent-run")?.getAttribute("data-run-status") === "COMPLETED");
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: path.join(output, "desktop-agent-history.png"), fullPage: true });
   await roleSelect.selectOption("OFFICE_OWNER");
@@ -191,6 +191,7 @@ try {
       await page.screenshot({ path: path.join(output, "desktop-forecast-en.png"), fullPage: true });
       await page.locator(".demo-sidebar nav").getByRole("button", { name: "Guardian Control Center", exact: true }).click();
       await page.getByRole("heading", { name: "Control findings", exact: true }).waitFor();
+      assert.doesNotMatch(await page.locator(".guardian-list").innerText(), /[\u0600-\u06ff]/u, "English control list must use translated rule names");
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: path.join(output, "desktop-guardian-en.png"), fullPage: true });
     }
@@ -218,6 +219,7 @@ try {
   await mobile.getByTestId("demo-language-mobile").selectOption("EN");
   await mobile.locator(".demo-sidebar nav").getByRole("button", { name: "Financial Forecasting", exact: true }).click();
   await mobile.getByTestId("forecast-results").waitFor();
+  await mobile.locator(".demo-sidebar").waitFor({ state: "hidden" });
   assert.equal(await mobile.locator(".demo-app").getAttribute("dir"), "ltr");
   const englishMobile = await mobile.evaluate(() => ({ viewport: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
   assert.ok(englishMobile.scroll <= englishMobile.viewport, "English mobile layout overflows");
