@@ -170,6 +170,7 @@ try {
   }
 
   const languageSelect = page.getByTestId("demo-language-desktop");
+  const notificationToggle = page.locator(".demo-notifications summary");
   for (const [mode, direction, overview] of [["EN", "ltr", "Overview"], ["AR", "rtl", "نظرة عامة"], ["BILINGUAL", "rtl", "نظرة عامة — Overview"]]) {
     await languageSelect.selectOption(mode);
     assert.equal(await page.locator(".demo-app").getAttribute("dir"), direction);
@@ -177,12 +178,14 @@ try {
     if (mode === "EN") {
       await page.getByRole("heading", { name: "Nile Trading — Demo", exact: true }).waitFor();
       await page.getByRole("tab", { name: "ERP Guardian Customer", exact: true }).waitFor();
-      await page.getByLabel("Notifications", { exact: true }).click();
+      assert.equal(await notificationToggle.getAttribute("aria-label"), "Notifications");
+      await notificationToggle.click();
       const notifications = page.getByRole("region", { name: "Notifications", exact: true });
       await notifications.getByText("Bank statement ready for review", { exact: true }).waitFor();
       assert.equal(await notifications.getByText("Document needs correction", { exact: true }).count(), 0);
       await notifications.getByText(/Approved/).first().waitFor();
-      await page.getByLabel("Notifications", { exact: true }).click();
+      await page.screenshot({ path: path.join(output, "desktop-notifications-en.png"), fullPage: true });
+      await notificationToggle.click();
       await page.locator(".demo-sidebar nav").getByRole("button", { name: "Company Setup", exact: true }).click();
       assert.doesNotMatch(await page.locator(".demo-people").innerText(), /[\u0600-\u06ff]/u, "English team cards must display localized names and initials");
       await page.locator(".demo-sidebar nav").getByRole("button", { name: "Financial Forecasting", exact: true }).click();
@@ -204,9 +207,10 @@ try {
       await page.screenshot({ path: path.join(output, "desktop-guardian-en.png"), fullPage: true });
     }
     if (mode === "AR") {
-      await page.getByLabel("الإشعارات", { exact: true }).click();
+      assert.equal(await notificationToggle.getAttribute("aria-label"), "الإشعارات");
+      await notificationToggle.click();
       await page.getByRole("region", { name: "الإشعارات" }).getByText("كشف حساب جاهز للمراجعة", { exact: true }).waitFor();
-      await page.getByLabel("الإشعارات", { exact: true }).click();
+      await notificationToggle.click();
       await page.locator(".demo-sidebar nav").getByRole("button", { name: "التخطيط والتوقعات المالية", exact: true }).click();
       await page.getByLabel("أيام التحصيل", { exact: true }).fill("٣٠");
       await page.getByTestId("forecast-results").waitFor();
