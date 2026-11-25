@@ -39,6 +39,55 @@ async function navigate(page, label) {
   await page.waitForTimeout(80);
 }
 
+async function verifyLocalizedModuleLayout(viewport, device) {
+  const mobile = viewport.width < 820;
+  const context = await browser.newContext({ viewport, locale: "ar-EG", reducedMotion: "reduce" });
+  try {
+    const page = await context.newPage();
+    observe(page);
+    await page.goto(`${baseUrl}/demo`, { waitUntil: "networkidle" });
+    const app = page.locator(".demo-app");
+    const sidebar = page.locator(".demo-sidebar");
+    const toggle = page.locator(".demo-menu-button");
+    const menu = sidebar.locator("nav button");
+    let reviewed = 0;
+    for (const [mode, lang, dir] of [["AR", "ar", "rtl"], ["EN", "en", "ltr"], ["BILINGUAL", "ar", "rtl"]]) {
+      if (mobile) await toggle.click();
+      await page.getByTestId(mobile ? "demo-language-mobile" : "demo-language-desktop").selectOption(mode);
+      if (mobile) await toggle.click();
+      await app.waitFor();
+      assert.equal(await app.getAttribute("lang"), lang);
+      assert.equal(await app.getAttribute("dir"), dir);
+      const count = await menu.count();
+      assert.equal(count, 18, "All demo modules must be in the localized menu");
+      for (let index = 0; index < count; index++) {
+        if (mobile) await toggle.click();
+        const button = menu.nth(index);
+        const label = (await button.innerText()).trim();
+        await button.click();
+        await page.waitForFunction(() => !!document.querySelector(".demo-sidebar nav button[aria-current=page]"));
+        assert.equal(await button.getAttribute("aria-current"), "page");
+        if (mobile) await sidebar.waitFor({ state: "hidden" });
+        const main = page.locator("#demo-main");
+        await main.locator("h1").waitFor();
+        if (mode === "EN") {
+          assert.doesNotMatch(await main.innerText(), /[\u0600-\u06ff]/u, `Unlocalized fixture text in ${device} / ${label}`);
+        }
+        const { width, scroll } = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
+        assert.ok(scroll <= width, `${device} / ${mode} / ${label} overflows horizontally`);
+        reviewed++;
+        if (index === 0) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await page.screenshot({ path: path.join(output, `${device}-overview-${mode.toLowerCase()}.png`), fullPage: true });
+        }
+      }
+    }
+    console.log(`${device}: ${reviewed} localized module visits passed.`);
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "ar-EG" });
   const page = await context.newPage();
@@ -55,6 +104,10 @@ try {
     await tab.click();
     assert.equal(await tab.getAttribute("aria-selected"), "true", `${journey} journey must activate`);
   }
+  await page.getByRole("tab", { name: "مالك الشركة", exact: true }).press("ArrowLeft");
+  const nextJourney = page.getByRole("tab", { name: "المحاسب", exact: true });
+  assert.equal(await nextJourney.getAttribute("aria-selected"), "true", "RTL Left Arrow should advance to the next visual journey");
+  assert.equal(await nextJourney.getAttribute("tabindex"), "0");
 
   const screens = [
     "نظرة عامة", "إعداد الشركة", "مركز مكتب المحاسبة", "مركز المستندات", "المراجعة والاعتماد",
@@ -196,7 +249,8 @@ try {
       assert.notEqual(await forecast.innerText(), before);
       await page.getByLabel("Supplier payment days", { exact: true }).fill("366");
       await page.getByRole("alert").filter({ hasText: "days from 0 to 365" }).waitFor();
-      await page.getByRole("tab", { name: "Best case", exact: true }).click();
+      await page.getByRole("tab", { name: "Base case", exact: true }).press("Home");
+      assert.equal(await page.getByRole("tab", { name: "Best case", exact: true }).getAttribute("aria-selected"), "true");
       await forecast.waitFor();
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.screenshot({ path: path.join(output, "desktop-forecast-en.png"), fullPage: true });
@@ -249,6 +303,8 @@ try {
   await mobile.screenshot({ path: path.join(output, "mobile-forecast-en.png"), fullPage: true });
   await mobileContext.close();
 
+  await verifyLocalizedModuleLayout({ width: 1440, height: 1000 }, "desktop");
+  await verifyLocalizedModuleLayout({ width: 390, height: 844 }, "mobile");
   assert.deepEqual(externalRequests, [], `demo contacted external origins: ${externalRequests.join(", ")}`);
   assert.deepEqual(errors, [], `browser errors: ${errors.join(" | ")}`);
   console.log(`Demo E2E passed. Screenshots: ${output}`);

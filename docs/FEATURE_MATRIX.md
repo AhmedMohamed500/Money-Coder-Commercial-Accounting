@@ -26,6 +26,7 @@
 | Forecasting | Editable, deterministic Best/Base/Worst cases held in the UI session | Forecast resource planned | Not implemented | Scenario storage, permissions, assumptions and versioning |
 | Customer guide | Five role journeys with progress derived from connected fixtures and active-company evidence | Demo-only | Not implemented | Persisted user preferences if approved |
 | Arabic/English | Locale-aware copy, fixtures, terminology, statuses, amounts and layout | Presentation-level locale conversion | Demo only | Translate new server error codes and complete native-speaker review |
+| Guardian HTTP contracts | Mock server with synthetic fixtures on loopback only | 15 typed Guardian operations validated against OpenAPI over HTTP | Backend not implemented | Real authentication, authorization, durable idempotency, persistence and concurrency |
 | Integration hub | Status/contract preview only; no credentials | Connector contract planned | Existing n8n remains separate and untouched | Connector runtime, secret vault, sync jobs and observability |
 | ERP-only Guardian | Simulated BNK-001 initial import and confirmed ERP correction snapshot; no write to the internal ledger | Import/snapshot/control commands documented; target-specific ERP proof DTO pending | Not implemented | Source identifiers, revised balances, provenance and replay policy |
 | Commercial value | Synthetic activity and observed exposure; cash recovery is zero in the absence of settlement evidence | Usage events planned | Not implemented | Metering and settlement evidence |

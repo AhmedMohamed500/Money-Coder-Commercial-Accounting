@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Money Coder Backend Contract
-  version: 1.0.0-draft
+  version: 1.2.0-draft
   description: >-
     Backend-neutral contract for the future real application. The current /demo
     route does not call these endpoints. Money is represented by decimal strings.
@@ -372,36 +372,42 @@ paths:
   /organizations/{organizationId}/financial-imports:
     parameters: [ { $ref: '#/components/parameters/OrganizationId' } ]
     get:
+      operationId: listFinancialImports
       tags: [FinancialTwin]
       summary: List tenant-scoped financial import batches
       parameters: [ { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' } ]
       responses:
         '200': { description: Import batch page, content: { application/json: { schema: { $ref: '#/components/schemas/ImportBatchPage' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
     post:
+      operationId: createFinancialImport
       tags: [FinancialTwin]
-      summary: Create an import batch and a provider-specific upload or connector session
-      description: The server derives organization scope. Raw rows remain immutable after ingestion.
+      summary: Register a source import batch with its source identity
+      description: The server derives organization scope. Reject duplicate fingerprints within a company and source type. Raw rows remain immutable after ingestion.
       parameters: [ { $ref: '#/components/parameters/IdempotencyKey' } ]
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [sourceType, sourceLabel]
-              properties:
-                sourceType: { $ref: '#/components/schemas/FinancialSourceType' }
-                sourceLabel: { type: string, minLength: 1, maxLength: 200 }
-                correctsFindingId: { $ref: '#/components/schemas/Id' }
-                correctsSnapshotId: { $ref: '#/components/schemas/Id' }
+            schema: { $ref: '#/components/schemas/FinancialImportInput' }
       responses:
         '202': { description: Import batch accepted, content: { application/json: { schema: { $ref: '#/components/schemas/FinancialImportBatch' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /financial-imports/{importId}/mappings:
     put:
+      operationId: saveImportMappings
       tags: [FinancialTwin]
       summary: Save a reviewed account mapping as a new version
-      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/IfMatch' } ]
+      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/GuardianRevision' } ]
       requestBody:
         required: true
         content:
@@ -411,85 +417,131 @@ paths:
         '200': { description: Mapping version saved, content: { application/json: { schema: { $ref: '#/components/schemas/FinancialImportBatch' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /financial-imports/{importId}/validate:
     post:
+      operationId: validateFinancialImport
       tags: [FinancialTwin]
       summary: Validate normalized records and return stable per-record errors
-      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/IfMatch' } ]
+      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/GuardianRevision' } ]
       responses:
         '200': { description: Validation completed, content: { application/json: { schema: { $ref: '#/components/schemas/FinancialImportBatch' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /financial-imports/{importId}/confirm:
     post:
+      operationId: confirmFinancialImport
       tags: [FinancialTwin]
       summary: Confirm validated rows and create an immutable versioned snapshot
-      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/IfMatch' } ]
+      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/GuardianRevision' } ]
       responses:
         '201': { description: Financial snapshot created, content: { application/json: { schema: { $ref: '#/components/schemas/FinancialSnapshot' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /financial-imports/{importId}/rollback:
     post:
+      operationId: rollbackFinancialImport
       tags: [FinancialTwin]
       summary: Mark a confirmed import rolled back without deleting evidence
-      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/IfMatch' } ]
-      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [reason], properties: { reason: { type: string, minLength: 3, maxLength: 1000 } } } } } }
+      parameters: [ { $ref: '#/components/parameters/ImportId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/GuardianRevision' } ]
+      requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [reason], properties: { reason: { type: string, minLength: 3, maxLength: 1000 } } } } } }
       responses:
         '200': { description: Import marked rolled back, content: { application/json: { schema: { $ref: '#/components/schemas/FinancialImportBatch' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /organizations/{organizationId}/financial-snapshots:
     get:
+      operationId: listFinancialSnapshots
       tags: [FinancialTwin]
       summary: List immutable financial snapshots
       parameters: [ { $ref: '#/components/parameters/OrganizationId' }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' } ]
       responses:
         '200': { description: Snapshot page, content: { application/json: { schema: { $ref: '#/components/schemas/FinancialSnapshotPage' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /financial-snapshots/{snapshotId}/control-runs:
     post:
+      operationId: runFinancialControls
       tags: [Controls]
       summary: Execute enabled versioned controls against an immutable snapshot
       parameters: [ { name: snapshotId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }, { $ref: '#/components/parameters/IdempotencyKey' } ]
       responses:
         '202': { description: Control run accepted, content: { application/json: { schema: { $ref: '#/components/schemas/ControlRun' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /control-runs/{runId}:
     get:
+      operationId: getControlRun
       tags: [Controls]
       summary: Read a tenant-scoped control run and its versioned results
       parameters: [ { $ref: '#/components/parameters/RunId' } ]
       responses:
         '200': { description: Control run, content: { application/json: { schema: { $ref: '#/components/schemas/ControlRun' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /organizations/{organizationId}/findings:
     get:
+      operationId: listControlFindings
       tags: [Controls]
       summary: List tenant-scoped evidence-linked control findings
-      parameters: [ { $ref: '#/components/parameters/OrganizationId' }, { $ref: '#/components/parameters/Cursor' }, { name: status, in: query, schema: { type: string } }, { name: severity, in: query, schema: { type: string } } ]
+      parameters: [ { $ref: '#/components/parameters/OrganizationId' }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }, { name: status, in: query, schema: { $ref: '#/components/schemas/ControlFindingStatus' } }, { name: severity, in: query, schema: { $ref: '#/components/schemas/ControlSeverity' } } ]
       responses:
         '200': { description: Finding page, content: { application/json: { schema: { $ref: '#/components/schemas/ControlFindingPage' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /findings/{findingId}/transitions:
     post:
+      operationId: transitionControlFinding
       tags: [Controls]
       summary: Apply an authorized revision-protected finding transition
-      parameters: [ { name: findingId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/IfMatch' } ]
+      parameters: [ { name: findingId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/GuardianRevision' } ]
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              type: object
-              required: [toStatus, reason]
-              properties:
-                toStatus: { enum: [ASSIGNED, UNDER_INVESTIGATION, FALSE_POSITIVE, RISK_ACCEPTED, ESCALATED] }
-                reason: { type: string, minLength: 3, maxLength: 2000 }
+            schema: { $ref: '#/components/schemas/FindingTransitionInput' }
       responses:
         '200': { description: Finding transitioned, content: { application/json: { schema: { $ref: '#/components/schemas/ControlFinding' } } } }
         '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /findings/{findingId}/revalidations:
     post:
+      operationId: revalidateControlFinding
       tags: [Controls]
       summary: Revalidate a finding using tenant-scoped correction evidence
-      parameters: [ { $ref: '#/components/parameters/FindingId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/IfMatch' } ]
+      parameters: [ { $ref: '#/components/parameters/FindingId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/GuardianRevision' } ]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RevalidationInput' } } } }
       responses:
         '200': { description: Revalidation decision, content: { application/json: { schema: { $ref: '#/components/schemas/RevalidationResult' } } } }
@@ -497,8 +549,11 @@ paths:
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
   /findings/{findingId}/agent-runs:
     post:
+      operationId: createAgentRun
       tags: [AgentsFuture]
       summary: Request an advisory governed agent run; no approval or posting authority
       parameters: [ { name: findingId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }, { $ref: '#/components/parameters/IdempotencyKey' } ]
@@ -508,24 +563,36 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /agent-runs/{runId}:
     get:
+      operationId: getAgentRun
       tags: [AgentsFuture]
       summary: Read an agent run and its ordered tool events
       parameters: [ { $ref: '#/components/parameters/RunId' } ]
       responses:
         '200': { description: Agent run, content: { application/json: { schema: { $ref: '#/components/schemas/AgentRun' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /agent-runs/{runId}/cancellation:
     post:
+      operationId: cancelAgentRun
       tags: [AgentsFuture]
       summary: Request idempotent cancellation of an active agent run
-      parameters: [ { $ref: '#/components/parameters/RunId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/IfMatch' } ]
+      parameters: [ { $ref: '#/components/parameters/RunId' }, { $ref: '#/components/parameters/IdempotencyKey' }, { $ref: '#/components/parameters/GuardianRevision' } ]
       responses:
         '202': { description: Cancellation accepted, content: { application/json: { schema: { $ref: '#/components/schemas/AgentRun' } } } }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/Conflict' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '422': { $ref: '#/components/responses/ValidationError' }
+        '500': { $ref: '#/components/responses/InternalError' }
   /plans:
     get:
       tags: [BillingFuture]
@@ -569,6 +636,12 @@ components:
     Limit: { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 25 } }
     IdempotencyKey: { name: Idempotency-Key, in: header, required: true, schema: { type: string, minLength: 16, maxLength: 128 } }
     IfMatch: { name: If-Match, in: header, required: true, schema: { type: string }, description: Aggregate revision/ETag }
+    GuardianRevision:
+      name: If-Match
+      in: header
+      required: true
+      description: Positive aggregate revision. Clients send a quoted strong ETag.
+      schema: { type: string, pattern: '^(?:"[1-9][0-9]*"|[1-9][0-9]*)$' }
     OrganizationId: { name: organizationId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     OfficeId: { name: officeId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
     MembershipId: { name: membershipId, in: path, required: true, schema: { $ref: '#/components/schemas/Id' } }
@@ -585,25 +658,43 @@ components:
     NotFound: { description: Missing or outside caller tenant scope, content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } } }
     Conflict: { description: Idempotency, state or revision conflict, content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } } }
     ValidationError: { description: Business validation failed, content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } } }
+    InternalError: { description: Unexpected server-side failure, content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } } }
     RateLimited: { description: Distributed rate limit exceeded, headers: { Retry-After: { schema: { type: integer } } }, content: { application/json: { schema: { $ref: '#/components/schemas/ApiError' } } } }
   schemas:
     FinancialSourceType: { type: string, enum: [EXCEL, CSV, BANK_STATEMENT, DAFTRA, ODOO, QUICKBOOKS, OTHER_ERP, MONEY_CODER] }
+    SourceFingerprint: { type: string, pattern: '^[a-f0-9]{64}$', description: Lowercase SHA-256 source identity }
+    FinancialImportInput:
+      type: object
+      additionalProperties: false
+      required: [sourceType, sourceLabel, sourceFingerprint]
+      dependentRequired:
+        correctsFindingId: [correctsSnapshotId]
+        correctsSnapshotId: [correctsFindingId]
+      properties:
+        sourceType: { $ref: '#/components/schemas/FinancialSourceType' }
+        sourceLabel: { type: string, minLength: 1, maxLength: 200 }
+        sourceFingerprint: { $ref: '#/components/schemas/SourceFingerprint' }
+        correctsFindingId: { $ref: '#/components/schemas/Id' }
+        correctsSnapshotId: { $ref: '#/components/schemas/Id' }
     AccountMappingInput:
       type: object
+      additionalProperties: false
       required: [accountMappings]
       properties:
         accountMappings:
           type: object
+          minProperties: 1
           description: Maps source account identifiers to tenant-authorized posting account identifiers.
           additionalProperties: { $ref: '#/components/schemas/Id' }
     FinancialImportBatch:
       type: object
-      required: [id, organizationId, sourceType, sourceLabel, status, revision, mappingVersion, accountMappings, createdAt, acceptedRows, rejectedRows, duplicateRows, errorReport]
+      required: [id, organizationId, sourceType, sourceLabel, sourceFingerprint, status, revision, mappingVersion, accountMappings, createdAt, acceptedRows, rejectedRows, duplicateRows, errorReport]
       properties:
         id: { $ref: '#/components/schemas/Id' }
         organizationId: { $ref: '#/components/schemas/Id' }
         sourceType: { $ref: '#/components/schemas/FinancialSourceType' }
         sourceLabel: { type: string }
+        sourceFingerprint: { $ref: '#/components/schemas/SourceFingerprint' }
         status: { type: string, enum: [LOADED, MAPPED, VALIDATED, CONFIRMED, ROLLED_BACK] }
         revision: { type: integer, minimum: 1 }
         mappingVersion: { type: integer, minimum: 1 }
@@ -697,6 +788,20 @@ components:
               explanation: { type: string }
               findingId: { $ref: '#/components/schemas/Id' }
               evidence: { type: array, items: { $ref: '#/components/schemas/EvidenceReference' } }
+    ControlFindingStatus: { type: string, enum: [DETECTED, ASSIGNED, UNDER_INVESTIGATION, CORRECTION_PROPOSED, PENDING_APPROVAL, APPROVED, REVALIDATION, RESOLVED, FALSE_POSITIVE, RISK_ACCEPTED, REOPENED, REJECTED, ESCALATED] }
+    ControlSeverity: { type: string, enum: [INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL] }
+    FindingTransitionInput:
+      type: object
+      additionalProperties: false
+      required: [toStatus, reason]
+      properties:
+        toStatus: { type: string, enum: [ASSIGNED, UNDER_INVESTIGATION, FALSE_POSITIVE, RISK_ACCEPTED, ESCALATED] }
+        reason: { type: string, minLength: 3, maxLength: 2000 }
+        assigneeId: { $ref: '#/components/schemas/Id' }
+      if:
+        properties: { toStatus: { const: ASSIGNED } }
+      then:
+        required: [assigneeId]
     ControlFinding:
       type: object
       required: [id, organizationId, snapshotId, ruleId, ruleVersion, revision, duplicateFingerprint, status, severity, explanation, evidence, amountUnderReview, currency]
@@ -708,8 +813,9 @@ components:
         ruleVersion: { type: string }
         revision: { type: integer, minimum: 1 }
         duplicateFingerprint: { type: string }
-        status: { type: string, enum: [DETECTED, ASSIGNED, UNDER_INVESTIGATION, CORRECTION_PROPOSED, PENDING_APPROVAL, APPROVED, REVALIDATION, RESOLVED, FALSE_POSITIVE, RISK_ACCEPTED, REOPENED, REJECTED, ESCALATED] }
-        severity: { type: string, enum: [INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL] }
+        status: { $ref: '#/components/schemas/ControlFindingStatus' }
+        severity: { $ref: '#/components/schemas/ControlSeverity' }
+        assigneeId: { $ref: '#/components/schemas/Id' }
         explanation: { type: string }
         currency: { type: string, pattern: '^[A-Z]{3}$' }
         amountUnderReview: { $ref: '#/components/schemas/Decimal' }
@@ -723,6 +829,7 @@ components:
         page: { $ref: '#/components/schemas/PageInfo' }
     ExternalCorrectionEvidence:
       type: object
+      additionalProperties: false
       required: [snapshotId, sourcePostingReference, recordIds]
       properties:
         snapshotId: { $ref: '#/components/schemas/Id' }
@@ -731,11 +838,13 @@ components:
     RevalidationInput:
       oneOf:
         - type: object
+          additionalProperties: false
           required: [mode, journalId]
           properties:
             mode: { const: INTERNAL }
             journalId: { $ref: '#/components/schemas/Id' }
         - type: object
+          additionalProperties: false
           required: [mode, externalEvidence]
           properties:
             mode: { const: EXTERNAL_ERP }
@@ -751,6 +860,7 @@ components:
     AgentType: { type: string, enum: [BANK_AGENT, ACCOUNTING_AGENT, RECEIVABLES_AGENT, EXPENSE_AGENT, FINANCIAL_CLOSE_AGENT, CFO_AGENT] }
     AgentRunInput:
       type: object
+      additionalProperties: false
       required: [agentType]
       properties:
         agentType: { $ref: '#/components/schemas/AgentType' }

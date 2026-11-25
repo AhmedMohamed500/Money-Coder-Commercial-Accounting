@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useDemo } from "@/demo/state/demo-provider";
 import { useDemoFormats, useDemoText } from "@/demo/state/use-demo-text";
+import { handleDemoTabKey } from "./demo-tab-keyboard";
 import { buildAccountBalances, buildDemoReport } from "@/application/demo/reporting";
 import { isBalanced, sumJournalSide, type DemoReport, type DemoRole, type DemoSection, type JournalLine, type ReviewStatus } from "@/domain/demo/types";
 import { isExternalErpSource } from "@/domain/financial-twin/types";
@@ -245,16 +246,18 @@ function ScenarioGuide() {
         {journey === "office" && <button type="button" className="demo-secondary" onClick={() => void execute("navigate", () => service.navigate("office"))}>{t("محفظة العملاء")}</button>}
       </div>
       <div className="demo-scenario-tabs" role="tablist" aria-label={t("سيناريوهات العرض")}>
-        {journeyOptions.map(option => <button type="button" role="tab" key={option.id} aria-selected={journey === option.id}
+        {journeyOptions.map((option, index) => <button type="button" role="tab" key={option.id} aria-selected={journey === option.id}
+          id={`journey-tab-${option.id}`} aria-controls="journey-steps" tabIndex={journey === option.id ? 0 : -1}
+          onKeyDown={event => handleDemoTabKey(event, index, next => selectJourney(journeyOptions[next]))}
           className={journey === option.id ? "is-active" : ""} onClick={() => selectJourney(option)}>{t(option.label)}</button>)}
       </div>
       <div className="demo-scenario-progress"><span style={{ width: `${completed / steps.length * 100}%` }} /><small>{t(`${completed} من ${steps.length} مكتملة`)}</small></div>
-      <ol>{steps.map((step, index) => <li key={step.label} className={step.done ? "is-done" : ""}>
+      <div role="tabpanel" id="journey-steps" aria-labelledby={`journey-tab-${journey}`}><ol>{steps.map((step, index) => <li key={step.label} className={step.done ? "is-done" : ""}>
         <button type="button" onClick={() => openStep(index, step.section)}>
           <span>{step.done ? <CheckCircle2 /> : index + 1}</span>
           <span className="demo-scenario-step"><strong>{t(step.label)}</strong><small>{t(step.detail)}</small></span><ChevronLeft />
         </button>
-      </li>)}</ol>
+      </li>)}</ol></div>
     </section>
   );
 }

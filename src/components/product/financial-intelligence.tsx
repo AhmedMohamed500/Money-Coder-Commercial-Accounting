@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { handleDemoTabKey } from "./demo-tab-keyboard";
 import { makeForecastPreset, parseForecastInteger, parseForecastMoney, previewForecast, type ForecastAssumptions, type ForecastCase } from "@/application/forecasting/demo-forecast";
 import { Activity, AlertTriangle, Bot, CheckCircle2, ClipboardCheck, Database, FileSearch, Gauge, Link2, Play, RefreshCcw, ShieldCheck, Sparkles, UserCheck } from "lucide-react";
 import { guardianMetrics } from "@/application/control-engine/selectors";
@@ -239,10 +240,13 @@ function ForecastEditor({ base }: { base: ForecastAssumptions }) {
       <section className="demo-panel">
         <header><div><h2>{t("افتراضات السيناريو")}</h2><p>{t("قدّر التحصيل والسداد بتوزيع المبيعات وتكلفة الموردين على 365 يومًا.")}</p></div></header>
         <div className="demo-tabs" role="tablist" aria-label={t("حالات التوقع")}>
-          {forecastCases.map(option => <button key={option.id} type="button" role="tab"
+          {forecastCases.map((option, index) => <button key={option.id} type="button" role="tab"
             className={activeCase === option.id ? "is-active" : ""} aria-selected={activeCase === option.id}
+            id={`forecast-tab-${option.id}`} aria-controls="forecast-case-panel" tabIndex={activeCase === option.id ? 0 : -1}
+            onKeyDown={event => handleDemoTabKey(event, index, next => setActiveCase(forecastCases[next].id))}
             onClick={() => setActiveCase(option.id)}>{t(option.title)}</button>)}
         </div>
+        <div role="tabpanel" id="forecast-case-panel" aria-labelledby={`forecast-tab-${activeCase}`}>
         <div className="demo-form forecast-fields">
           {parsed.map(field => <label key={field.key}>{t(field.label)}
             <input inputMode={field.unit === "money" ? "decimal" : "numeric"} aria-invalid={field.value === undefined} value={displayed(field)}
@@ -251,6 +255,7 @@ function ForecastEditor({ base }: { base: ForecastAssumptions }) {
         </div>
         <button className="demo-secondary" type="button" onClick={() => setEdits(current => ({ ...current, [activeCase]: {} }))}>{t("إعادة الافتراضات الأساسية للحالة")}</button>
         {!valid && <p className="demo-validation-error" role="alert">{t("أدخل مبلغًا موجبًا أو صفرًا بما يصل إلى منزلتين عشريتين، ونسبًا من 0 إلى 100 وأيامًا من 0 إلى 365.")}</p>}
+        </div>
       </section>
       {result && <section className="demo-kpi-grid" aria-live="polite" data-testid="forecast-results">
         <Kpi label={t("المبيعات المتوقعة")} value={money(result.revenueMinor)} />

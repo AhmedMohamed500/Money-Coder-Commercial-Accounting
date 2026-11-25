@@ -92,6 +92,14 @@
 5. Obtain security and accounting review.
 6. Request explicit production approval.
 
+## Guardian contract acceptance
+
+- [x] Validate actual loopback HTTP request and response schemas for the 15 Guardian operations.
+- [x] Confirm mock coverage of pagination, scoped errors, revisions, source deduplication, corrections, revalidation, and agent cancellation/retry.
+- [ ] Run the contract suite against the new backend with provisioned test fixtures. See [API Contract Test Instructions](GUARDIAN_V1_2_API_CONTRACT_TESTS.md).
+- [ ] Verify tenant isolation, authentication and CSRF protections with real sessions and role transitions.
+- [ ] Test durability and concurrency with a persistent idempotency store, transactional revisions and immutable evidence links.
+
 ## Demo-only deployment gate
 
 - [ ] Create a separate Vercel project; never attach the production project or domains.
