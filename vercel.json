@@ -3,7 +3,8 @@
   "git": {
     "deploymentEnabled": {
       "codex/guardian-financial-twin-v1": false,
-      "codex/guardian-financial-twin-v1-1": false
+      "codex/guardian-financial-twin-v1-1": false,
+      "codex/guardian-financial-twin-v1-2": false
     }
   }
 }

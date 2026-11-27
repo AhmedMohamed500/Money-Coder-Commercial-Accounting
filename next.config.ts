@@ -1,7 +1,10 @@
 import type { NextConfig } from "next";
 
+const demoOnly = process.env.DEMO_ONLY_DEPLOYMENT === "1";
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  ...(demoOnly ? { pageExtensions: ["demo.tsx", "demo.ts"], distDir: ".next-demo" } : {}),
   experimental: {
     serverActions: { bodySizeLimit: "6mb" },
   },

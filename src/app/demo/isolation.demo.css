@@ -1,0 +1,2 @@
+.demo-accounting-tabs{width:100%}
+@media(max-width:560px){.demo-toolbar{grid-template-columns:minmax(0,1fr) minmax(0,1fr);max-width:100%}.demo-toolbar>*{min-width:0}.demo-toolbar>.demo-footnote{grid-column:1/-1}}

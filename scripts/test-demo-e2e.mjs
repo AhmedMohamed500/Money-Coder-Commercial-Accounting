@@ -73,8 +73,15 @@ async function verifyLocalizedModuleLayout(viewport, device) {
         if (mode === "EN") {
           assert.doesNotMatch(await main.innerText(), /[\u0600-\u06ff]/u, `Unlocalized fixture text in ${device} / ${label}`);
         }
-        const { width, scroll } = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scroll: document.documentElement.scrollWidth }));
-        assert.ok(scroll <= width, `${device} / ${mode} / ${label} overflows horizontally`);
+        const { width, scroll, offenders } = await page.evaluate(() => ({
+          width: document.documentElement.clientWidth,
+          scroll: document.documentElement.scrollWidth,
+          offenders: [...document.querySelectorAll("body *")].filter(element => !element.closest(".demo-sidebar")).map(element => {
+            const rect = element.getBoundingClientRect();
+            return { tag: element.tagName.toLowerCase(), className: element.className, left: Math.round(rect.left), right: Math.round(rect.right), width: Math.round(rect.width) };
+          }).filter(item => item.left < -1 || item.right > document.documentElement.clientWidth + 1).slice(0, 8),
+        }));
+        assert.ok(scroll <= width, `${device} / ${mode} / ${label} overflows horizontally (${scroll} > ${width}): ${JSON.stringify(offenders)}`);
         reviewed++;
         if (index === 0) {
           await page.evaluate(() => window.scrollTo(0, 0));

@@ -6,6 +6,8 @@
 # tests / builds
 /coverage
 /.next
+/.next-demo
+/.demo-deploy
 /out
 /dist
 
