@@ -43,6 +43,23 @@ describe("production request boundaries", () => {
     expect(isSameOriginMutation(request({ "sec-fetch-site": "cross-site" }, "GET"))).toBe(true);
   });
 
+  it("uses the original Host when Next normalizes the internal URL", () => {
+    const headers = { host: "127.0.0.1:3151", "sec-fetch-site": "same-origin", "x-forwarded-host": "other.test" };
+    const internal = (origin: string) => new NextRequest("http://localhost:3151/api/auth/login", { method: "POST", headers: { ...headers, origin } });
+    expect(isSameOriginMutation(internal("http://127.0.0.1:3151"))).toBe(true);
+    expect(isSameOriginMutation(internal("http://other.test"))).toBe(false);
+  });
+
+  it("only trusts a forwarded TLS scheme on Vercel", () => {
+    const inbound = new Request("http://localhost:3151/api/auth/login", { method: "POST", headers: {
+      host: "accounting.test", origin: "https://accounting.test", "x-forwarded-proto": "https",
+    } });
+    vi.stubEnv("VERCEL", "0");
+    expect(isSameOriginMutation(inbound)).toBe(false);
+    vi.stubEnv("VERCEL", "1");
+    expect(isSameOriginMutation(inbound)).toBe(true);
+  });
+
   it("requires canonical HTTPS email links in production", () => {
     expect(accountEmailOrigin(request(), "https://canonical.test/ignored", true)).toBe("https://canonical.test");
     expect(accountEmailOrigin(request(), "http://accounting.test", true)).toBeNull();

@@ -1,11 +1,26 @@
 const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 
+function requestOrigin(request: Request) {
+  const url = new URL(request.url);
+  // Next can normalize its internal URL to localhost while the original request
+  // authority is still carried by Host. An arbitrary forwarded host is not trusted.
+  const host = request.headers.get("host") ?? url.host;
+  if (!host || /[\s,/\\?#@]/.test(host)) return null;
+  const forwarded = process.env.VERCEL === "1" ? request.headers.get("x-forwarded-proto") : null;
+  const protocol = forwarded === "https" ? "https:" : url.protocol;
+  try {
+    return new URL(`${protocol}//${host}`).origin;
+  } catch {
+    return null;
+  }
+}
+
 export function isSameOriginMutation(request: Request) {
   if (safeMethods.has(request.method)) return true;
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return false;
   const origin = request.headers.get("origin");
-  return origin === null || origin === new URL(request.url).origin;
+  return origin === null || origin === requestOrigin(request);
 }
 
 export function accountEmailOrigin(request: Request, appUrl = process.env.APP_URL, production = process.env.NODE_ENV === "production") {
