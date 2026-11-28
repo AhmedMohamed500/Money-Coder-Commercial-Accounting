@@ -1,35 +1,29 @@
-# Demo-only deployment runbook
+# Guardian demo — isolated Vercel preview
 
-This is a preparation document, not authorization to publish. Do not attach the existing Production project, domains or environment variables.
+`npm run build:demo` in the repository continues to build the local Next server. The prepared `.demo-deploy` source builds the same client-side Guardian experience using Next.js static export. The Preview artifact contains prerendered HTML, React payloads and browser assets. It has no Vercel Functions, no middleware runtime and no `node_modules` at runtime. This removes the dependency on the incomplete Next.js function bundle found in the previous Preview preflight.
 
-## Isolation design
+## Local preparation and verification
 
-- Build command: `npm run build:demo`.
-- Configuration: `vercel.demo.json`.
-- Required flag: `DEMO_ONLY_DEPLOYMENT=1`.
-- A prebuild gate refuses known database, authentication, SMTP, object-storage, workflow and payment credentials.
-- Proxy redirects `/` to `/demo`; every non-demo page/API returns `404` in demo-only mode.
-- `/demo` continues to use `InMemoryDemoAdapter` and deterministic synthetic fixtures.
-
-The denylist is defense in depth, not a reason to copy secrets. The separate project must have no Production environment variables at all.
-
-## Reviewed preview procedure
-
-1. Create a new Vercel project from the same repository with Production auto-deploy disabled.
-2. Choose `codex/frontend-first-demo-foundation` or an approved demo branch.
-3. Use `vercel.demo.json` as the local configuration and add only `DEMO_ONLY_DEPLOYMENT=1`.
-4. Run the protected Preview deployment; do not assign the Production domain.
-5. Verify `/demo`, direct attempts to `/api/*`, `/dashboard`, `/company`, `/office`, `/auth/*`, and `/`.
-6. Inspect browser network traffic and deployment environment inventory; verify no production host or credential is present.
-7. Share only the protected Preview URL with reviewers.
-8. Make public access or Production promotion only after explicit written approval.
-
-## Local verification (PowerShell)
+Use a clean checkout of the reviewed SHA with no production environment files or credentials. The root `.vercel` link may belong to the commercial accounting project. The preparation script does not copy it.
 
 ```powershell
-$env:DEMO_ONLY_DEPLOYMENT = "1"
+$env:DEMO_ONLY_DEPLOYMENT = '1'
+npm run prepare:demo-deploy
+Push-Location .demo-deploy
+npm ci
 npm run build:demo
-Remove-Item Env:DEMO_ONLY_DEPLOYMENT
+npm run package:demo:preview
+Pop-Location
+npm run test:preview:demo -- .demo-deploy/.vercel/output
 ```
 
-If any denied variable exists locally, the build must fail and name variables only, never their values.
+`vercel.demo.json` becomes the prepared project's `vercel.json`. The packaging command writes the documented Build Output API v3 format and uses those same route rules. `out` carries the static export. Packaging creates `.vercel/output/config.json` and `static/`. The verifier checks for unexpected files and known runtime/credential markers, exercises root redirect, `/demo`, forbidden methods and routes, and runs the browser suite against the files and routing configuration. Copy `.vercel/output` to an independent folder to repeat verification without serving any files from the checkout. [Next.js static exports](https://nextjs.org/docs/app/guides/static-exports) · [Vercel Build Output API](https://vercel.com/docs/build-output-api/configuration)
+
+## Protected preview acceptance after explicit approval
+
+1. Confirm the existing team `ahmed-mohameds-projects-c51bc2cc`, project name `money-coder-demo` and ID `prj_JBMieF7iqkhYK52dug2unb2a74oG`. Use the isolated directory. Keep the commercial accounting project and its root Vercel link out of this procedure.
+2. Confirm Vercel Authentication for All Deployments. Review all aliases, access exceptions, share links and inherited environment variables. The only application setting required for build is `DEMO_ONLY_DEPLOYMENT=1`. The static artifact needs no runtime credentials. `noindex` is a search engine directive. Access protection is enforced by the verified Vercel project.
+3. After separate approval to publish, use the verified prepared artifact with `vercel deploy --prebuilt` in the exact authorized demo project. Review the CLI target and stop on any mismatch. Skip Production promotion and domain assignment.
+4. Check every generated URL signed out and then with authorized access. The former must require Vercel Authentication. The latter must serve `/demo`, keep system routes absent, and run Guardian without outbound service requests. Re-run these checks before sharing a link with a reviewer.
+
+Local artifact checks do not establish cloud routing or project protection. Keep the hosted preview release gate open until authenticated staging verification passes.

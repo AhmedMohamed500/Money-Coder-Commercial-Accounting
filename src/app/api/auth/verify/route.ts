@@ -1,13 +1,13 @@
-import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { sha256 } from "@/lib/security";
 import { databaseFailureResponse } from "@/lib/api-errors";
 import { lockActiveAccount } from "@/lib/auth";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { accountRedirect } from "@/lib/request-security";
 export async function GET(request: Request) { try { return await verifyRequest(request); } catch(cause) { const response=databaseFailureResponse(cause); if(response) return response; throw cause; } }
 async function verifyRequest(request: Request) {
   const url = new URL(request.url);
-  const reply = (ok: boolean) => NextResponse.redirect(new URL(`/auth/verified?status=${ok ? "ok" : "invalid"}`, url));
+  const reply = (ok: boolean) => accountRedirect(`/auth/verified?status=${ok ? "ok" : "invalid"}`);
   const limited = await enforceRateLimit(request, "verify", { limit: 30, windowMs: 15 * 60_000 });
   if (limited) return limited;
   const token = url.searchParams.get("token");
@@ -23,7 +23,5 @@ async function verifyRequest(request: Request) {
     await tx.emailVerificationToken.updateMany({ where: { userId: record.userId, usedAt: null }, data: { usedAt: now } });
     return true;
   });
-  const response = reply(verified);
-  response.headers.set("referrer-policy", "no-referrer");
-  return response;
+  return reply(verified);
 }

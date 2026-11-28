@@ -207,7 +207,7 @@ describe.skipIf(!enabled)("authentication and protected API workflow", () => {
 
     const sessionToken = cookieState.jar.get("money_coder_session")!;
     expect(await db.session.findUnique({where:{tokenHash:sha256(sessionToken)}})).not.toBeNull();
-    const logoutResponse = await logout(new Request("http://local.test/api/auth/logout", {method:"POST"}));
+    const logoutResponse = await logout();
     expect(logoutResponse.status).toBe(303);
     expect(cookieState.jar.has("money_coder_session")).toBe(false);
     expect((await db.session.findUniqueOrThrow({where:{tokenHash:sha256(sessionToken)}})).revokedAt).not.toBeNull();

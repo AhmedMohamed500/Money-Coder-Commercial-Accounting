@@ -1,14 +1,19 @@
-import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { getSessionUser, lockActiveAccount } from "@/lib/auth";
 import { sha256 } from "@/lib/security";
 import { isOwnerRole, roleMatchesOrganization, validPermissions } from "@/lib/permissions";
+import { accountRedirect } from "@/lib/request-security";
+import { loginDestination } from "@/lib/login-destination";
 export async function GET(request:Request) {
-  const user=await getSessionUser(); const url=new URL(request.url);
-  if(!user) return NextResponse.redirect(new URL(`/auth/login?next=${encodeURIComponent(url.pathname+url.search)}`,url));
+  const url=new URL(request.url);
   const token=url.searchParams.get("token");
-  const reply = (ok: boolean) => NextResponse.redirect(new URL(`/dashboard?invite=${ok ? "accepted" : "invalid"}`, url));
+  const reply = (ok: boolean) => accountRedirect(`/dashboard?invite=${ok ? "accepted" : "invalid"}`);
   if(!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return reply(false);
+  const user=await getSessionUser();
+  if(!user) {
+    const next = loginDestination(`/api/invitations/accept?token=${token}`);
+    return accountRedirect(`/auth/login?${new URLSearchParams({ next })}`);
+  }
   const invitation=await db.invitation.findUnique({where:{tokenHash:sha256(token)}});
   if(!invitation||invitation.status!=="PENDING"||invitation.expiresAt<=new Date()||invitation.email!==user.email) return reply(false);
   const accepted = await db.$transaction(async tx => {

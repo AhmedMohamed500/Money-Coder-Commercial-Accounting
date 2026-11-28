@@ -1,11 +1,12 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { accountEmailOrigin, isSameOriginMutation } from "@/lib/request-security";
+import { accountEmailOrigin, accountRedirect, isSameOriginMutation } from "@/lib/request-security";
 import { clientIp, enforceRateLimit, memoryRateLimitStore } from "@/lib/rate-limit";
 import { proxy } from "@/proxy";
 import { GET as liveness } from "@/app/api/health/route";
 import { GET as readiness } from "@/app/api/health/readiness/route";
 import { passwordSchema } from "@/lib/schemas";
+import { loginDestination } from "@/lib/login-destination";
 
 const origin = "https://accounting.test";
 const request = (headers: HeadersInit = {}, method = "POST") => new NextRequest(`${origin}/api/auth/login`, { method, headers });
@@ -13,6 +14,25 @@ const request = (headers: HeadersInit = {}, method = "POST") => new NextRequest(
 describe("production request boundaries", () => {
   beforeEach(() => vi.stubEnv("DEMO_ONLY_DEPLOYMENT", "0"));
   afterEach(() => vi.unstubAllEnvs());
+
+  it("only resumes known application pages and well-formed invitations after login", () => {
+    const invitation = `/api/invitations/accept?token=${"a".repeat(43)}`;
+    const office = "/office/0a1010ab-2210-001a-9a2e-1200b10476de";
+    expect(loginDestination(invitation)).toBe(invitation);
+    expect(loginDestination(office)).toBe(office);
+    for (const value of [undefined, [invitation, office], "//other.test", "/\\other.test", "https://other.test/", "/api/auth/logout", `${invitation}&a=1`]) {
+      expect(loginDestination(value)).toBe("/dashboard");
+    }
+  });
+
+  it("redirects account flows without replacing the browser host or caching token URLs", () => {
+    const response = accountRedirect("/dashboard?invite=accepted");
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toBe("/dashboard?invite=accepted");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(() => accountRedirect("//other.test")).toThrow();
+  });
 
   it("rejects cross-origin, opaque and cross-site unsafe requests", async () => {
     const cases: HeadersInit[] = [{ origin: "https://other.test" }, { origin: "null" }, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "cross-site" }];

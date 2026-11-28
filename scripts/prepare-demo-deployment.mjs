@@ -6,9 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const target = path.join(root, ".demo-deploy");
 
 const files = [
-  "package.json",
   "package-lock.json",
-  "next.config.ts",
   "next-env.d.ts",
   "postcss.config.mjs",
   "tailwind.config.ts",
@@ -24,7 +22,6 @@ const files = [
   "src/components/product/demo-shell.tsx",
   "src/components/product/demo-tab-keyboard.ts",
   "src/components/product/financial-intelligence.tsx",
-  "src/proxy.demo.ts",
 ];
 // Next type-checks the entire prepared source, including files outside its
 // route graph. Keep this list limited to the demo entrypoints and their layers.
@@ -38,7 +35,7 @@ const directories = [
   "src/i18n",
   "src/integrations/demo",
 ];
-const demoScripts = ["build-demo.mjs", "verify-demo-artifact.mjs", "verify-demo-only-env.mjs"];
+const demoScripts = ["build-demo-preview.mjs", "package-demo-preview.mjs", "verify-demo-only-env.mjs"];
 
 await rm(target, { recursive: true, force: true });
 await mkdir(path.join(target, "scripts"), { recursive: true });
@@ -50,9 +47,20 @@ for (const file of files) {
 }
 for (const directory of directories) await cp(path.join(root, directory), path.join(target, directory), { recursive: true });
 for (const script of demoScripts) await cp(path.join(root, "scripts", script), path.join(target, "scripts", script));
+await cp(path.join(root, "next.demo-export.config.ts"), path.join(target, "next.config.ts"));
+
+const manifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+manifest.scripts = { "build:demo": "node scripts/build-demo-preview.mjs", "package:demo:preview": "node scripts/package-demo-preview.mjs" };
+await writeFile(path.join(target, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
+const demoTypeScriptPath = path.join(target, "tsconfig.demo.json");
+const demoTypeScript = JSON.parse(await readFile(demoTypeScriptPath, "utf8"));
+demoTypeScript.compilerOptions.tsBuildInfoFile = ".next/cache/demo.tsbuildinfo";
+demoTypeScript.include = ["next-env.d.ts", "src/**/*.ts", "src/**/*.tsx", ".next/types/**/*.ts"];
+demoTypeScript.exclude = ["node_modules"];
+await writeFile(demoTypeScriptPath, JSON.stringify(demoTypeScript, null, 2) + "\n");
 
 const demoConfig = await readFile(path.join(root, "vercel.demo.json"), "utf8");
 await writeFile(path.join(target, "vercel.json"), demoConfig);
-await writeFile(path.join(target, ".vercelignore"), ".env\n.env.*\n.vercel\n.next-demo\nnode_modules\nartifacts\n*.tsbuildinfo\n");
+await writeFile(path.join(target, ".vercelignore"), ".env\n.env.*\n.vercel\n.next\nout\nnode_modules\nartifacts\n*.tsbuildinfo\n");
 
 console.log(`Prepared clean demo deployment source: ${target}`);

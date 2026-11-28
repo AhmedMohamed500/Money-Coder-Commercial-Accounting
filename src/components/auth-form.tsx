@@ -6,7 +6,7 @@ import Link from "next/link";
 
 type Mode = "login" | "register" | "forgot" | "reset" | "resend-verification";
 
-export function AuthForm({ mode, token }: { mode: Mode; token?: string }) {
+export function AuthForm({ mode, token, destination = "/dashboard" }: { mode: Mode; token?: string; destination?: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -21,7 +21,11 @@ export function AuthForm({ mode, token }: { mode: Mode; token?: string }) {
       const response = await fetch(`/api/auth/${mode}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || "تعذر إكمال الطلب");
-      if (mode === "login") { router.push("/dashboard"); router.refresh(); return; }
+      if (mode === "login") {
+        if (destination !== "/dashboard") window.location.assign(destination);
+        else { router.push("/dashboard"); router.refresh(); }
+        return;
+      }
       if (mode === "reset") { setNotice("تم تحديث كلمة المرور. يمكنك تسجيل الدخول الآن."); return; }
       if (result.devVerificationUrl || result.devResetUrl) {
         setNotice("وضع الاختبار المحلي: تم إنشاء الرابط بأمان.");

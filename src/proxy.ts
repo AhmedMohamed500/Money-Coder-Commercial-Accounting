@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isSameOriginMutation } from "@/lib/request-security";
+import { accountRedirect, isSameOriginMutation } from "@/lib/request-security";
 
 function harden(response: NextResponse, request: NextRequest) {
   response.headers.set("content-security-policy", "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
@@ -34,9 +34,8 @@ export function proxy(request: NextRequest) {
 
   const protectedRoute = pathname.startsWith("/dashboard") || pathname.startsWith("/company") || pathname.startsWith("/office");
   if (protectedRoute && !request.cookies.has("money_coder_session")) {
-    const login = new URL("/auth/login", request.url);
-    login.searchParams.set("next", pathname);
-    return harden(NextResponse.redirect(login), request);
+    const location = "/auth/login?" + new URLSearchParams({ next: pathname });
+    return harden(accountRedirect(location), request);
   }
   const response = NextResponse.next();
   if (pathname.startsWith("/auth/")) response.headers.set("referrer-policy", "no-referrer");

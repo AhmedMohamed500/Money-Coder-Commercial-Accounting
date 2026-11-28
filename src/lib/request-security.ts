@@ -1,3 +1,5 @@
+import { NextResponse } from "next/server";
+
 const safeMethods = new Set(["GET", "HEAD", "OPTIONS"]);
 
 function requestOrigin(request: Request) {
@@ -21,6 +23,15 @@ export function isSameOriginMutation(request: Request) {
   if (site && site !== "same-origin" && site !== "none") return false;
   const origin = request.headers.get("origin");
   return origin === null || origin === requestOrigin(request);
+}
+
+export function accountRedirect(destination: string, status = 307) {
+  if (!destination.startsWith("/") || destination.startsWith("//") || /[\\\r\n]/.test(destination)) {
+    throw new Error("Account redirects must use same-site paths");
+  }
+  return new NextResponse(null, { status, headers: {
+    location: destination, "cache-control": "no-store", "referrer-policy": "no-referrer",
+  } });
 }
 
 export function accountEmailOrigin(request: Request, appUrl = process.env.APP_URL, production = process.env.NODE_ENV === "production") {
