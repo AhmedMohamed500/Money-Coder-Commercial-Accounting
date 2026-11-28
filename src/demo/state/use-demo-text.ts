@@ -23,7 +23,12 @@ export function useDemoFormats() {
       return new Intl.NumberFormat(locale, { style: "currency", currency: displayCurrency, minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value / 100);
     },
     dateTime(value: string) {
-      return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+      // The prerender and the browser must display the same synthetic timestamp.
+      return new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "UTC",
+      }).format(new Date(value));
     },
   };
 }

@@ -16,6 +16,8 @@ if (!executablePath) throw new Error("No Chromium browser found. Set PLAYWRIGHT_
 
 const baseUrl = process.env.DEMO_E2E_BASE_URL ?? "http://127.0.0.1:3108";
 const output = process.env.DEMO_E2E_OUTPUT ?? path.join(process.cwd(), "artifacts", "demo-final-acceptance");
+const timezoneId = process.env.DEMO_E2E_TIMEZONE ?? "UTC";
+const browserOptions = { locale: "ar-EG", timezoneId };
 await mkdir(output, { recursive: true });
 
 const browser = await chromium.launch({ executablePath, headless: true });
@@ -39,13 +41,32 @@ async function navigate(page, label) {
   await page.waitForTimeout(80);
 }
 
+async function readNotificationTimestamps(page) {
+  return page.locator(".demo-notifications time[datetime]").evaluateAll(elements => elements.map(element => ({
+    value: element.getAttribute("datetime"),
+    text: element.textContent,
+  })));
+}
+
 async function verifyLocalizedModuleLayout(viewport, device) {
   const mobile = viewport.width < 820;
-  const context = await browser.newContext({ viewport, locale: "ar-EG", reducedMotion: "reduce" });
+  const serverContext = await browser.newContext({ ...browserOptions, viewport, javaScriptEnabled: false });
+  let serverTimestamps;
+  try {
+    const serverPage = await serverContext.newPage();
+    await serverPage.goto(`${baseUrl}/demo`);
+    serverTimestamps = await readNotificationTimestamps(serverPage);
+    assert.ok(serverTimestamps.some(({ value }) => value === "2026-11-20T10:00:00.000Z"), "SSR must render the fixed ISO notification fixture");
+  } finally {
+    await serverContext.close();
+  }
+
+  const context = await browser.newContext({ ...browserOptions, viewport, reducedMotion: "reduce" });
   try {
     const page = await context.newPage();
     observe(page);
     await page.goto(`${baseUrl}/demo`, { waitUntil: "networkidle" });
+    assert.deepEqual(await readNotificationTimestamps(page), serverTimestamps, `${device} / ${timezoneId}: hydrated timestamps must match SSR`);
     const app = page.locator(".demo-app");
     const sidebar = page.locator(".demo-sidebar");
     const toggle = page.locator(".demo-menu-button");
@@ -58,6 +79,15 @@ async function verifyLocalizedModuleLayout(viewport, device) {
       await app.waitFor();
       assert.equal(await app.getAttribute("lang"), lang);
       assert.equal(await app.getAttribute("dir"), dir);
+      const formatter = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "ar-EG", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "UTC",
+      });
+      assert.deepEqual(await readNotificationTimestamps(page), serverTimestamps.map(({ value }) => ({
+        value,
+        text: formatter.format(new Date(value)),
+      })), `${device} / ${timezoneId} / ${mode}: display UTC without changing the ISO value`);
       const count = await menu.count();
       assert.equal(count, 18, "All demo modules must be in the localized menu");
       for (let index = 0; index < count; index++) {
@@ -89,14 +119,14 @@ async function verifyLocalizedModuleLayout(viewport, device) {
         }
       }
     }
-    console.log(`${device}: ${reviewed} localized module visits passed.`);
+    console.log(`${device} / ${timezoneId}: SSR timestamps and ${reviewed} localized module visits passed.`);
   } finally {
     await context.close();
   }
 }
 
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, locale: "ar-EG" });
+  const context = await browser.newContext({ ...browserOptions, viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
   observe(page);
   const response = await page.goto(`${baseUrl}/demo`, { waitUntil: "networkidle", timeout: 60_000 });
@@ -202,6 +232,7 @@ try {
   await page.getByRole("tab", { name: "دليل الحسابات", exact: true }).click();
   await page.getByRole("heading", { name: "دليل الحسابات", exact: true }).waitFor();
   await page.getByRole("tab", { name: "قيد يومية", exact: true }).click();
+  assert.equal(await page.locator('input[type="date"][name="date"]').inputValue(), "2026-11-20", "journal date must remain the same calendar date");
   const debitInputs = page.getByLabel(/مدين السطر/);
   const creditInputs = page.getByLabel(/دائن السطر/);
   await debitInputs.nth(0).fill("250.55");
@@ -284,7 +315,7 @@ try {
   assert.ok(dimensions.scroll <= dimensions.viewport, `desktop horizontal overflow: ${dimensions.scroll} > ${dimensions.viewport}`);
   await context.close();
 
-  const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: "ar-EG" });
+  const mobileContext = await browser.newContext({ ...browserOptions, viewport: { width: 390, height: 844 } });
   const mobile = await mobileContext.newPage();
   observe(mobile);
   await mobile.goto(`${baseUrl}/demo`, { waitUntil: "networkidle", timeout: 60_000 });

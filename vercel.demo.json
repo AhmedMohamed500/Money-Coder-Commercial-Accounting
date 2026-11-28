@@ -3,6 +3,7 @@
   "framework": "nextjs",
   "installCommand": "npm ci",
   "buildCommand": "npm run build:demo",
+  "outputDirectory": ".next-demo",
   "env": {
     "DEMO_ONLY_DEPLOYMENT": "1"
   }
