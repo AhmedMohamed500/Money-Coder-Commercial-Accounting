@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { authorizeOrganization, getSessionUser } from "@/lib/auth";
-import { checkRateLimit, clientIp } from "@/lib/rate-limit";
-import { DocumentValidationError, validateDeclaredDocument } from "@/lib/document-files";
+import { enforceRateLimit } from "@/lib/rate-limit";
+import { DocumentValidationError, documentUploadsAllowed, validateDeclaredDocument } from "@/lib/document-files";
 import { createDocumentUploadTicket, UploadTicketError, verifyDocumentUploadTicket } from "@/lib/document-upload";
 import { organizationHasDocumentCapacity } from "@/lib/document-storage-policy";
 import { assertOrganizationObjectKey, cleanupAbandonedUploads, getStorageAdapter, StorageOperationError } from "@/lib/storage";
@@ -30,7 +30,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const user = await getSessionUser();
   const { id } = await params;
   if (!user || !(await authorizeOrganization(user.id, id, "documents:manage"))) return NextResponse.json({ error: "غير مصرح." }, { status: 403, headers: noStore });
-  if (!checkRateLimit(`document-upload:${user.id}:${clientIp(request)}`, 20, 15 * 60_000).allowed) return NextResponse.json({ error: "محاولات رفع كثيرة. حاول لاحقًا." }, { status: 429, headers: noStore });
+  if (!documentUploadsAllowed()) return NextResponse.json({ error: "رفع المستندات غير متاح حتى اعتماد فحص الملفات الآمن." }, { status: 503, headers: noStore });
+  const limited = await enforceRateLimit(request, "document-upload", { limit: 40, windowMs: 15 * 60_000, identity: user.id, identityLimit: 20 });
+  if (limited) return limited;
   try {
     const parsed = inputSchema.parse(await request.json());
     const declared = validateDeclaredDocument(parsed);
@@ -42,8 +44,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await cleanupAbandonedUploads(id).catch(cause => console.error("document orphan cleanup failed", cause instanceof Error ? cause.name : "unknown"));
 
     const { token, payload } = createDocumentUploadTicket({ organizationId: id, userId: user.id, originalName: declared.originalName, mimeType: declared.mimeType, sizeBytes: declared.sizeBytes, kind: parsed.kind, title: parsed.title });
-    assertOrganizationObjectKey(payload.pendingKey, id);
-    assertOrganizationObjectKey(payload.finalKey, id);
+    assertOrganizationObjectKey(payload.pendingKey, id, "pending");
+    assertOrganizationObjectKey(payload.finalKey, id, "published");
     const metadata = { organizationId: id, uploadedById: user.id, uploadId: payload.jti, declaredMime: payload.mimeType, declaredSize: String(payload.sizeBytes) };
     if (await adapter.headObject(payload.pendingKey) || await adapter.headObject(payload.finalKey)) throw new StorageOperationError("conflict");
     const upload = await adapter.createUploadTarget(payload.pendingKey, payload.mimeType, metadata, payload.expiresAt - payload.issuedAt);
@@ -58,15 +60,17 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
   const user = await getSessionUser();
   const { id } = await params;
   if (!user || !(await authorizeOrganization(user.id, id, "documents:manage"))) return NextResponse.json({ error: "غير مصرح." }, { status: 403, headers: noStore });
+  const limited = await enforceRateLimit(request, "document-upload-cancel", { limit: 60, windowMs: 15 * 60_000, identity: user.id, identityLimit: 30 });
+  if (limited) return limited;
   try {
-    const { token } = z.object({ token: z.string().min(1).max(4_096) }).parse(await request.json());
+    const { token } = z.object({ token: z.string().min(1).max(4_096) }).parse(await request.json().catch(() => null));
     const { payload } = verifyDocumentUploadTicket(token, { allowExpired: true });
     if (payload.organizationId !== id || payload.userId !== user.id) throw new UploadTicketError("invalid");
-    assertOrganizationObjectKey(payload.pendingKey, id);
+    assertOrganizationObjectKey(payload.pendingKey, id, "pending");
     await getStorageAdapter().deleteObject(payload.pendingKey);
     return NextResponse.json({ ok: true }, { headers: noStore });
   } catch (cause) {
-    if (cause instanceof UploadTicketError) return NextResponse.json({ error: "تصريح الرفع غير صالح." }, { status: 400, headers: noStore });
+    if (cause instanceof UploadTicketError || cause instanceof z.ZodError) return NextResponse.json({ error: "تصريح الرفع غير صالح." }, { status: 400, headers: noStore });
     return NextResponse.json({ error: "تعذر إلغاء الرفع الآن." }, { status: 503, headers: noStore });
   }
 }

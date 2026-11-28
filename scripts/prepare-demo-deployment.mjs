@@ -13,6 +13,7 @@ const files = [
   "postcss.config.mjs",
   "tailwind.config.ts",
   "tsconfig.json",
+  "tsconfig.demo.json",
   "src/app/globals.css",
   "src/app/layout.demo.tsx",
   "src/app/demo/demo.css",

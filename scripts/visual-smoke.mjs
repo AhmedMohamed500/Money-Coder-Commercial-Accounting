@@ -8,7 +8,7 @@ const executablePath = candidates.find(existsSync);
 if (!executablePath) throw new Error("Microsoft Edge not found. Set EDGE_PATH to a Chromium executable.");
 
 const baseUrl = process.env.VISUAL_BASE_URL ?? "http://localhost:3000";
-const output = path.join(process.cwd(), "artifacts", "final-landing-visual-qa");
+const output = process.env.VISUAL_OUTPUT ?? path.join(process.cwd(), "artifacts", "final-landing-visual-qa");
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ executablePath, headless: true });
 
@@ -33,7 +33,7 @@ try {
     await page.locator(".mcf-hero").waitFor({ state: "visible" });
     await page.evaluate(async () => {
       for (let y = 0; y < document.documentElement.scrollHeight; y += window.innerHeight * .75) {
-        window.scrollTo(0, y);
+        window.scrollTo({ top: y, behavior: "instant" });
         await new Promise(resolve => setTimeout(resolve, 60));
       }
       await Promise.race([
@@ -43,7 +43,7 @@ try {
         }))),
         new Promise(resolve => setTimeout(resolve, 3000)),
       ]);
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, behavior: "instant" });
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     });
     await page.waitForTimeout(250);
@@ -63,16 +63,16 @@ try {
         security: Boolean(document.querySelector("#security .mce-security-grid")),
         startPaths: Boolean(document.querySelector("#plans .mce-plan-grid")),
         faq: Boolean(document.querySelector("#faq .mce-faq-list")),
-        socialProof: Boolean(document.querySelector(".mcf-social-proof")),
-        testimonial: Boolean(document.querySelector(".mcf-testimonial")),
+        sectorExamples: Boolean(document.querySelector(".mcf-sector-examples")),
+        officeScenario: Boolean(document.querySelector(".mcf-scenario")),
         restaurants: [...document.querySelectorAll(".mcf-industry-grid strong")].some(element => element.textContent?.includes("المطاعم والكافيهات")),
-        truthfulFooter: [...document.querySelectorAll(".mcf-footer-social small")].some(element => element.textContent?.includes("لا توجد حسابات")),
+        help: Boolean(document.querySelector('.mcf-footer a[href="/auth/forgot-password"]')),
       },
     }));
     if (metrics.scrollWidth > metrics.viewport) throw new Error(`${viewport.name} has horizontal overflow: ${metrics.scrollWidth}px > ${metrics.viewport}px`);
     if (metrics.dir !== "rtl") throw new Error(`${viewport.name} is not rendered in RTL mode`);
     if (metrics.ctas.some(cta => !cta.text || !cta.href)) throw new Error(`${viewport.name} has a blank or unlinked CTA`);
-    if (!metrics.readinessLabels.includes("متاح الآن") || !metrics.readinessLabels.includes("ضمن Financial Twin")) throw new Error(`${viewport.name} does not distinguish live and planned functionality`);
+    if (!["ضمن مساحة العمل", "عرض تجريبي", "بانتظار اعتماد التخزين"].every(label => metrics.readinessLabels.includes(label))) throw new Error(`${viewport.name} does not distinguish workspaces, synthetic demos and the storage gate`);
     if (Object.values(metrics.approvedBlocks).some(value => !value)) throw new Error(`${viewport.name} is missing an approved design block`);
     if (browserErrors.length) throw new Error(`${viewport.name} browser errors: ${browserErrors.join(" | ")}`);
     console.log(`${viewport.name}: ${metrics.viewport}px, no horizontal overflow, RTL confirmed.`);
@@ -86,20 +86,36 @@ try {
     await reviewPage.locator(`#${section}`).screenshot({ path: path.join(output, `review-${section}.png`) });
   }
   await reviewPage.locator(".mcf-final").screenshot({ path: path.join(output, "review-final-cta.png") });
-  await reviewPage.locator(".mcf-benefits").screenshot({ path: path.join(output, "review-benefits-and-proof.png") });
+  await reviewPage.locator(".mcf-benefits").screenshot({ path: path.join(output, "review-benefits-and-use-cases.png") });
   await reviewPage.close();
 
   const interactionPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await interactionPage.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await interactionPage.locator(".mcf-hero").waitFor({ state: "visible" });
+  const canonical = "https://money-coder-commercial-accounting.vercel.app/";
+  if (new URL(await interactionPage.locator('link[rel="canonical"]').getAttribute("href")).href !== canonical) throw new Error("Canonical URL is incorrect");
+  if (new URL(await interactionPage.locator('meta[property="og:url"]').getAttribute("content")).href !== canonical) throw new Error("Open Graph URL is incorrect");
+  if (await interactionPage.locator('meta[property="og:image"]').getAttribute("content") !== `${canonical}landing/financial-twin-hero-devices-v1.png`) throw new Error("Open Graph image is not absolute");
+  if (await interactionPage.locator('.mcf-hero-actions a[href="/auth/register"]').count() !== 1 ||
+      await interactionPage.locator('.mcf-hero-actions a[href="/demo"]').count() !== 1) throw new Error("Workspace and demo routes must have distinct CTAs");
+  if (await interactionPage.locator(".mcf-hero-actions .mcf-button-gold").evaluate(element => getComputedStyle(element).color) !== "rgb(16, 40, 58)") throw new Error("The gold CTA must keep its dark text");
+  if (await interactionPage.locator(".mcf-benefits blockquote").count()) throw new Error("Use cases must not be presented as customer quotes");
+  await interactionPage.keyboard.press("Tab");
+  if (!await interactionPage.locator(".mcf-skip-link").evaluate(element => document.activeElement === element)) throw new Error("Skip link is not the first keyboard stop");
+  await interactionPage.keyboard.press("Enter");
+  if (!await interactionPage.locator("#main-content").evaluate(element => document.activeElement === element)) throw new Error("Skip link did not focus the main content");
   await interactionPage.locator(".mcf-menu summary").click();
   if (!await interactionPage.locator('.mcf-menu a[href="#offices"]').isVisible()) throw new Error("Mobile navigation did not open accessibly");
+  await interactionPage.keyboard.press("Escape");
+  if (await interactionPage.locator(".mcf-menu").getAttribute("open") !== null) throw new Error("Escape did not close the mobile navigation");
+  await interactionPage.locator(".mcf-menu summary").click();
   await interactionPage.locator('.mcf-menu a[href="#offices"]').click();
   await interactionPage.waitForFunction(() => window.location.hash === "#offices");
+  if (await interactionPage.locator(".mcf-menu").getAttribute("open") !== null) throw new Error("Mobile navigation stayed open after selecting a section");
+  await interactionPage.getByRole("tab", { name: "عدة شركات" }).press("Home");
   const singleCompanyTab = interactionPage.getByRole("tab", { name: "شركة واحدة" });
-  await singleCompanyTab.click();
   if (await singleCompanyTab.getAttribute("aria-selected") !== "true") throw new Error("Accounting-office workflow tabs did not update");
-  if (!await interactionPage.locator("#offices").getByText("مراجعة المستندات", { exact: true }).isVisible()) throw new Error("Single-company review capabilities did not render");
+  if (!await interactionPage.getByRole("tabpanel", { name: "شركة واحدة" }).getByText("عرض مستندات الشركة", { exact: true }).isVisible()) throw new Error("Office panel is not labelled by its active tab");
   const revenueTab = interactionPage.getByRole("tab", { name: "الإيرادات", exact: true });
   await revenueTab.click();
   if (await revenueTab.getAttribute("aria-selected") !== "true") throw new Error("Financial Twin dashboard tabs did not update");
@@ -113,9 +129,34 @@ try {
   if (await interactionPage.getByRole("button", { name: /التصنيع والإنتاج/ }).getAttribute("aria-pressed") !== "true") throw new Error("Industry selector did not update");
   const registerResponse = await interactionPage.goto(`${baseUrl}/auth/register`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   if (registerResponse?.status() !== 200) throw new Error(`Registration CTA route returned ${registerResponse?.status()}`);
+  const registrationRole = interactionPage.getByLabel("نوع الحساب");
+  await registrationRole.selectOption("ACCOUNTING_OFFICE");
+  if (await registrationRole.inputValue() !== "ACCOUNTING_OFFICE" ||
+      (await interactionPage.getByLabel("الاسم القانوني للكيان").getAttribute("required")) === null) throw new Error("Office signup does not validate the required entity name");
   const loginResponse = await interactionPage.goto(`${baseUrl}/auth/login`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   if (loginResponse?.status() !== 200) throw new Error(`Login route returned ${loginResponse?.status()}`);
-  console.log("Interactive dashboard, office modes, document journey, mobile preview, navigation, and account routes confirmed.");
+  let showLoginError;
+  const allowResponse = new Promise(resolve => { showLoginError = resolve; });
+  await interactionPage.route("**/api/auth/login", async route => {
+    await allowResponse;
+    await route.fulfill({ status: 401, json: { error: "بيانات الدخول غير صحيحة" } });
+  });
+  await interactionPage.getByLabel("البريد الإلكتروني").fill("client-test@example.invalid");
+  await interactionPage.getByLabel("كلمة المرور").fill("TestOnly1234");
+  await interactionPage.getByRole("button", { name: "تسجيل الدخول" }).click();
+  try {
+    if (!await interactionPage.getByRole("button", { name: "جارٍ التنفيذ…" }).isDisabled()) throw new Error("Login form must prevent double submission");
+  } finally {
+    showLoginError();
+  }
+  await interactionPage.getByRole("alert").filter({ hasText: "بيانات الدخول غير صحيحة" }).waitFor();
+  const robots = await interactionPage.request.get(`${baseUrl}/robots.txt`);
+  if (!robots.ok() || !(await robots.text()).includes("Disallow: /demo")) throw new Error("Crawler policy does not exclude the demo");
+  const sitemap = await interactionPage.request.get(`${baseUrl}/sitemap.xml`);
+  if (!sitemap.ok() || !(await sitemap.text()).includes(`<loc>${canonical}</loc>`)) throw new Error("Sitemap does not list the public canonical page");
+  const missingPage = await interactionPage.goto(`${baseUrl}/client-acceptance-missing-page`, { waitUntil: "domcontentloaded" });
+  if (missingPage?.status() !== 404 || !await interactionPage.getByRole("heading", { name: "الصفحة غير موجودة" }).isVisible()) throw new Error("Branded not-found page did not return 404");
+  console.log("Keyboard navigation, product panels, account routes, metadata, crawl policy and branded 404 confirmed.");
   await interactionPage.close();
 } finally {
   await browser.close();

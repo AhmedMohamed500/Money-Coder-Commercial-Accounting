@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import { authorizeOrganization, getSessionUser } from "@/lib/auth";
+import { authorizeOrganization, getSessionUser, organizationGrants } from "@/lib/auth";
 import { organizationUpdateSchema } from "@/lib/schemas";
 import { writeAudit } from "@/lib/audit";
 import { onboardingMissingFields } from "@/lib/onboarding";
@@ -15,10 +15,26 @@ export async function GET(_: Request, { params }: { params: Promise<{ id: string
 }
 
 async function getOrganization(params: Promise<{ id: string }>) {
-  const user = await getSessionUser(); const { id } = await params;
-  if (!user || !(await authorizeOrganization(user.id, id, "organization:view"))) return NextResponse.json({ error: "غير مصرح." }, { status: 403 });
-  const organization = await db.organization.findUnique({ where: { id, deletedAt: null }, include: { profile: true, legalDetails: true, addresses: true, contacts: true, accountingSettings: true, fiscalYears: true, bankAccounts: { where: { deletedAt: null } }, documents: { where: { deletedAt: null }, include: { fileAsset: true } }, memberships: { where: { deletedAt: null }, include: { user: { select: { id: true, displayName: true, email: true } } } }, companyEngagements: { include: { office: true } }, officeEngagements: { include: { company: true } }, auditEvents: { orderBy: { createdAt: "desc" }, take: 20 } } });
-  return organization ? NextResponse.json(organization) : NextResponse.json({ error: "غير موجود." }, { status: 404 });
+  const user = await getSessionUser();
+  const { id } = await params;
+  const grants = user ? await organizationGrants(user.id, id) : new Set();
+  if (!grants.has("organization:view")) return NextResponse.json({ error: "غير مصرح." }, { status: 403 });
+  const organization = await db.organization.findUnique({
+    where: { id, deletedAt: null },
+    select: {
+      id: true, type: true, legalName: true, tradeName: true, englishName: true, onboardingStatus: true,
+      profile: grants.has("organization:edit"), legalDetails: grants.has("organization:edit"),
+      addresses: grants.has("organization:edit"), contacts: grants.has("organization:edit"),
+      accountingSettings: grants.has("settings:view"), fiscalYears: grants.has("settings:view"),
+      bankAccounts: grants.has("banking:view") && { where: { deletedAt: null }, select: { id: true, bankName: true, branchName: true, accountName: true, accountNumber: true, iban: true, currency: true, isActive: true } },
+      documents: grants.has("documents:view") && { where: { deletedAt: null, fileAsset: { organizationId: id, deletedAt: null } }, select: { id: true, title: true, category: true, createdAt: true, fileAsset: { select: { originalName: true, sizeBytes: true } } } },
+      memberships: grants.has("members:view") && { where: { deletedAt: null }, select: { id: true, userId: true, role: true, status: true, user: { select: { displayName: true, email: true } } } },
+      companyEngagements: grants.has("engagements:view") && { select: { id: true, status: true, office: { select: { id: true, legalName: true, tradeName: true } } } },
+      officeEngagements: grants.has("engagements:view") && { select: { id: true, status: true, company: { select: { id: true, legalName: true, tradeName: true } } } },
+      auditEvents: grants.has("audit:view") && { orderBy: { createdAt: "desc" }, take: 20, select: { id: true, action: true, entityType: true, createdAt: true } },
+    },
+  });
+  return NextResponse.json(organization ?? { error: "غير موجود." }, { status: organization ? 200 : 404, headers: { "Cache-Control": "no-store" } });
 }
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -32,6 +48,9 @@ async function updateOrganization(request: Request, params: Promise<{ id: string
   const parsed = organizationUpdateSchema.safeParse(await request.json().catch(()=>null));
   if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة." }, { status: 400 });
   const { profile, legal, address, contacts, accounting, fiscalYear, ...base } = parsed.data;
+  if ((accounting || fiscalYear) && !(await authorizeOrganization(user.id, id, "settings:manage"))) {
+    return NextResponse.json({ error: "غير مصرح بإدارة الإعدادات المحاسبية." }, { status: 403 });
+  }
   const current = await db.organization.findUnique({ where: { id } });
   if (!current || current.deletedAt) return NextResponse.json({ error: "غير موجود." }, { status: 404 });
   if (current.type !== "COMMERCIAL_COMPANY" && (accounting || fiscalYear)) return NextResponse.json({ error: "الإعدادات المحاسبية والسنة المالية مخصصة للشركات." }, { status: 400 });

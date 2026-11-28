@@ -24,7 +24,8 @@ const contactUpdateSchema = z.union([
 
 export const emailSchema = z.string().trim().toLowerCase().email("البريد الإلكتروني غير صالح").max(254);
 export const passwordSchema = z.string().min(10, "كلمة المرور يجب أن تكون 10 أحرف على الأقل").max(128)
-  .regex(/[a-z]/, "أضف حرفًا صغيرًا").regex(/[A-Z]/, "أضف حرفًا كبيرًا").regex(/[0-9]/, "أضف رقمًا");
+  .regex(/[a-z]/, "أضف حرفًا صغيرًا").regex(/[A-Z]/, "أضف حرفًا كبيرًا").regex(/[0-9]/, "أضف رقمًا")
+  .refine(password => new TextEncoder().encode(password).length <= 72, "كلمة المرور طويلة جدًا. استخدم 72 بايت أو أقل.");
 
 export const registerSchema = z.object({
   displayName: z.string().trim().min(2).max(100),

@@ -1,7 +1,6 @@
 import { mkdir, readFile, readdir, stat, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
-  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadBucketCommand,
@@ -9,10 +8,10 @@ import {
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
-  type GetObjectCommandOutput,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { privateStorageConfiguration } from "@/lib/config";
+import { DocumentValidationError, readBoundedDocumentBody } from "@/lib/document-files";
 
 export { validateUpload } from "@/lib/document-files";
 
@@ -49,18 +48,20 @@ export interface PrivateStorageAdapter {
   createUploadTarget(key: string, contentType: string, metadata: StorageObjectMetadata, expiresIn: number): Promise<UploadTarget>;
   putObject(key: string, bytes: Buffer, contentType: string, metadata: StorageObjectMetadata): Promise<void>;
   headObject(key: string): Promise<Omit<StoredObject, "bytes"> | null>;
-  readObject(key: string): Promise<StoredObject>;
-  promoteObject(pendingKey: string, finalKey: string, contentType: string, metadata: StorageObjectMetadata): Promise<void>;
+  readObject(key: string, maximumBytes: number): Promise<StoredObject>;
+  promoteObject(finalKey: string, verifiedBytes: Buffer, contentType: string, metadata: StorageObjectMetadata): Promise<void>;
   deleteObject(key: string): Promise<void>;
   listPendingObjects(organizationId: string): Promise<Array<{ key: string; lastModified: Date }>>;
   createDownloadUrl(key: string, filename: string, contentType: string, expiresIn: number): Promise<string | null>;
 }
 
-const OBJECT_KEY = /^organizations\/([0-9a-f-]{36})\/(?:pending\/)?([0-9a-f-]{36})$/i;
+const OBJECT_KEY = /^organizations\/([0-9a-f-]{36})\/(pending\/)?([0-9a-f-]{36})$/i;
 
-export function assertOrganizationObjectKey(key: string, organizationId: string) {
+export function assertOrganizationObjectKey(key: string, organizationId: string, stage: "pending" | "published") {
   const match = OBJECT_KEY.exec(key);
-  if (!match || match[1].toLowerCase() !== organizationId.toLowerCase()) throw new StorageOperationError("invalid-object");
+  if (!match || match[1].toLowerCase() !== organizationId.toLowerCase() || Boolean(match[2]) !== (stage === "pending")) {
+    throw new StorageOperationError("invalid-object");
+  }
 }
 
 function mapMetadata(metadata: Record<string, string> | undefined): StorageObjectMetadata {
@@ -103,13 +104,9 @@ function isNotFound(cause: unknown) {
 function mapStorageFailure(cause: unknown): StorageOperationError {
   if (cause instanceof StorageOperationError) return cause;
   if (isNotFound(cause)) return new StorageOperationError("not-found");
+  if (statusCode(cause) === 409 || statusCode(cause) === 412) return new StorageOperationError("conflict");
   if (["QuotaExceeded", "SlowDown"].includes(errorName(cause)) || statusCode(cause) === 507) return new StorageOperationError("quota", true);
   return new StorageOperationError("unavailable", statusCode(cause) >= 500 || statusCode(cause) === 0);
-}
-
-async function bodyToBuffer(body: GetObjectCommandOutput["Body"]) {
-  if (!body || typeof body.transformToByteArray !== "function") throw new StorageOperationError("unavailable", true);
-  return Buffer.from(await body.transformToByteArray());
 }
 
 class NeonStorageAdapter implements PrivateStorageAdapter {
@@ -134,7 +131,10 @@ class NeonStorageAdapter implements PrivateStorageAdapter {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8_000);
     try { return await operation(controller.signal); }
-    catch (cause) { throw mapStorageFailure(cause); }
+    catch (cause) {
+      if (cause instanceof DocumentValidationError) throw cause;
+      throw mapStorageFailure(cause);
+    }
     finally { clearTimeout(timeout); }
   }
 
@@ -149,15 +149,15 @@ class NeonStorageAdapter implements PrivateStorageAdapter {
   }
 
   async createUploadTarget(key: string, contentType: string, metadata: StorageObjectMetadata, expiresIn: number) {
-    const command = new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType, Metadata: s3Metadata(metadata), CacheControl: "private, no-store" });
+    const command = new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType, Metadata: s3Metadata(metadata), IfNoneMatch: "*" });
     try {
-      const url = await getSignedUrl(this.client, command, { expiresIn });
-      return { url, method: "PUT" as const, headers: { "content-type": contentType, ...metadataHeaders(metadata) } };
+      const url = await getSignedUrl(this.client, command, { expiresIn, signableHeaders: new Set(["content-type", "if-none-match"]) });
+      return { url, method: "PUT" as const, headers: { "content-type": contentType, "if-none-match": "*", ...metadataHeaders(metadata) } };
     } catch (cause) { throw mapStorageFailure(cause); }
   }
 
   async putObject(key: string, bytes: Buffer, contentType: string, metadata: StorageObjectMetadata) {
-    await this.run(signal => this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes, ContentType: contentType, ContentLength: bytes.length, Metadata: s3Metadata(metadata), CacheControl: "private, no-store" }), { abortSignal: signal }));
+    await this.run(signal => this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: bytes, ContentType: contentType, ContentDisposition: "attachment", ContentLength: bytes.length, Metadata: s3Metadata(metadata), CacheControl: "private, no-store", IfNoneMatch: "*" }), { abortSignal: signal }));
   }
 
   async headObject(key: string) {
@@ -170,16 +170,17 @@ class NeonStorageAdapter implements PrivateStorageAdapter {
     }
   }
 
-  async readObject(key: string) {
-    const output = await this.run(signal => this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }), { abortSignal: signal }));
-    const bytes = await bodyToBuffer(output.Body);
-    return { bytes, contentType: output.ContentType ?? "", sizeBytes: bytes.length, metadata: mapMetadata(output.Metadata) };
+  async readObject(key: string, maximumBytes: number) {
+    return this.run(async signal => {
+      const output = await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }), { abortSignal: signal });
+      if (!output.Body) throw new StorageOperationError("unavailable", true);
+      const bytes = await readBoundedDocumentBody(output.Body.transformToWebStream(), maximumBytes);
+      return { bytes, contentType: output.ContentType ?? "", sizeBytes: bytes.length, metadata: mapMetadata(output.Metadata) };
+    });
   }
 
-  async promoteObject(pendingKey: string, finalKey: string, contentType: string, metadata: StorageObjectMetadata) {
-    if (await this.headObject(finalKey)) throw new StorageOperationError("conflict");
-    const encodedSource = `${this.bucket}/${pendingKey.split("/").map(encodeURIComponent).join("/")}`;
-    await this.run(signal => this.client.send(new CopyObjectCommand({ Bucket: this.bucket, Key: finalKey, CopySource: encodedSource, ContentType: contentType, ContentDisposition: "attachment", CacheControl: "private, no-store", MetadataDirective: "REPLACE", Metadata: s3Metadata(metadata) }), { abortSignal: signal }));
+  async promoteObject(finalKey: string, verifiedBytes: Buffer, contentType: string, metadata: StorageObjectMetadata) {
+    await this.putObject(finalKey, verifiedBytes, contentType, metadata);
   }
 
   async deleteObject(key: string) {
@@ -238,17 +239,14 @@ class LocalStorageAdapter implements PrivateStorageAdapter {
       throw mapStorageFailure(cause);
     }
   }
-  async readObject(key: string) {
+  async readObject(key: string, maximumBytes: number) {
     const head = await this.headObject(key);
     if (!head) throw new StorageOperationError("not-found");
+    if (head.sizeBytes > maximumBytes) throw new DocumentValidationError("حجم المحتوى لا يطابق التصريح.");
     return { ...head, bytes: await readFile(safeLocalPath(key)) };
   }
-  async promoteObject(pendingKey: string, finalKey: string, contentType: string, metadata: StorageObjectMetadata) {
-    if (await this.headObject(finalKey)) throw new StorageOperationError("conflict");
-    const target = safeLocalPath(finalKey);
-    await mkdir(path.dirname(target), { recursive: true });
-    await writeFile(target, await readFile(safeLocalPath(pendingKey)), { flag: "wx" });
-    await writeFile(sidecarPath(target), JSON.stringify({ contentType, metadata }), { flag: "wx" }).catch(async cause => { await unlink(target).catch(() => undefined); throw mapStorageFailure(cause); });
+  async promoteObject(finalKey: string, verifiedBytes: Buffer, contentType: string, metadata: StorageObjectMetadata) {
+    await this.putObject(finalKey, verifiedBytes, contentType, metadata);
   }
   async deleteObject(key: string) {
     const target = safeLocalPath(key);
@@ -278,8 +276,17 @@ class TestMemoryStorageAdapter implements PrivateStorageAdapter {
   async createUploadTarget(_key: string, contentType: string) { this.check(); return { url: "/api/private-storage/uploads", method: "PUT" as const, headers: { "content-type": contentType } }; }
   async putObject(key: string, bytes: Buffer, contentType: string, metadata: StorageObjectMetadata) { this.check(); if (memoryObjects.has(key)) throw new StorageOperationError("conflict"); memoryObjects.set(key, { bytes: Buffer.from(bytes), contentType, metadata, lastModified: new Date() }); }
   async headObject(key: string) { this.check(); const object = memoryObjects.get(key); return object ? { contentType: object.contentType, sizeBytes: object.bytes.length, metadata: object.metadata } : null; }
-  async readObject(key: string) { this.check(); const object = memoryObjects.get(key); if (!object) throw new StorageOperationError("not-found"); return { bytes: Buffer.from(object.bytes), contentType: object.contentType, sizeBytes: object.bytes.length, metadata: object.metadata }; }
-  async promoteObject(pendingKey: string, finalKey: string, contentType: string, metadata: StorageObjectMetadata) { this.check(); if (testFailures.failPromote) throw new StorageOperationError("unavailable", true); const pending = memoryObjects.get(pendingKey); if (!pending) throw new StorageOperationError("not-found"); if (memoryObjects.has(finalKey)) throw new StorageOperationError("conflict"); memoryObjects.set(finalKey, { ...pending, contentType, metadata, bytes: Buffer.from(pending.bytes), lastModified: new Date() }); }
+  async readObject(key: string, maximumBytes: number) {
+    this.check();
+    const object = memoryObjects.get(key);
+    if (!object) throw new StorageOperationError("not-found");
+    if (object.bytes.length > maximumBytes) throw new DocumentValidationError("حجم المحتوى لا يطابق التصريح.");
+    return { bytes: Buffer.from(object.bytes), contentType: object.contentType, sizeBytes: object.bytes.length, metadata: object.metadata };
+  }
+  async promoteObject(finalKey: string, verifiedBytes: Buffer, contentType: string, metadata: StorageObjectMetadata) {
+    if (testFailures.failPromote) throw new StorageOperationError("unavailable", true);
+    await this.putObject(finalKey, verifiedBytes, contentType, metadata);
+  }
   async deleteObject(key: string) { this.check(); if (testFailures.failDelete) throw new StorageOperationError("delete-pending", true); memoryObjects.delete(key); }
   async listPendingObjects(organizationId: string) { this.check(); const prefix = `organizations/${organizationId}/pending/`; return [...memoryObjects.entries()].flatMap(([key, value]) => key.startsWith(prefix) ? [{ key, lastModified: value.lastModified }] : []); }
   async createDownloadUrl() { this.check(); return null; }
@@ -306,7 +313,7 @@ export function testStorageHas(key: string) {
 export function getStorageAdapter(provider = process.env.PRIVATE_STORAGE_PROVIDER?.trim() || (process.env.NODE_ENV === "production" ? "" : "local-dev")): PrivateStorageAdapter {
   if (provider === "neon") return new NeonStorageAdapter();
   if (provider === "local-dev" && process.env.NODE_ENV !== "production") return new LocalStorageAdapter();
-  if (provider === "test-memory" && (process.env.NODE_ENV === "test" || process.env.STORAGE_TEST_MODE === "1")) return new TestMemoryStorageAdapter();
+  if (provider === "test-memory" && process.env.NODE_ENV !== "production" && (process.env.NODE_ENV === "test" || process.env.STORAGE_TEST_MODE === "1")) return new TestMemoryStorageAdapter();
   throw new StorageOperationError("misconfigured");
 }
 
@@ -330,7 +337,7 @@ export async function cleanupAbandonedUploads(organizationId: string, olderThanM
   const objects = await adapter.listPendingObjects(organizationId);
   let deleted = 0;
   for (const object of objects) {
-    assertOrganizationObjectKey(object.key, organizationId);
+    assertOrganizationObjectKey(object.key, organizationId, "pending");
     if (object.lastModified.getTime() >= threshold) continue;
     await adapter.deleteObject(object.key);
     deleted += 1;

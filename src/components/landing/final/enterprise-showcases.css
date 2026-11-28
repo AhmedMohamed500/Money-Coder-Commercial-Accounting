@@ -31,7 +31,8 @@
 .mce-dashboard-trust span { display: grid; }
 .mce-dashboard-trust strong { font-size: .59rem; }
 .mce-dashboard-trust small { color: rgba(255,255,255,.48); font-size: .47rem; }
-.mce-dashboard-main { min-width: 0; padding: 30px; display: grid; grid-template-rows: auto auto auto minmax(210px, 1fr) auto; gap: 18px; direction: rtl; }
+.mce-dashboard-main { min-width: 0; padding: 30px; display: grid; grid-template-rows: auto auto minmax(0, 1fr); gap: 18px; direction: rtl; }
+.mce-dashboard-panel { min-width: 0; display: grid; grid-template-rows: auto minmax(210px, 1fr) auto; gap: inherit; }
 .mce-dashboard-top { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .mce-dashboard-top > div { display: grid; }
 .mce-dashboard-top > div span { font-size: .9rem; font-weight: 900; }
@@ -148,10 +149,10 @@
 .mce-phone-cards article { min-height: 48px; padding: 8px 10px; display: flex; align-items: center; justify-content: space-between; border: 1px solid rgba(255,255,255,.08); border-radius: 11px; background: rgba(255,255,255,.035); }
 .mce-phone-cards span { color: rgba(255,255,255,.58); font-size: .46rem; }
 .mce-phone-cards strong { font-size: .65rem; direction: ltr; }
-.mce-phone-screen nav { margin-top: 16px; padding-top: 12px; display: flex; justify-content: space-between; border-top: 1px solid rgba(255,255,255,.09); }
-.mce-phone-screen nav span { display: grid; place-items: center; gap: 2px; color: rgba(255,255,255,.42); font-size: .4rem; }
-.mce-phone-screen nav span.is-active { color: #66dfd1; }
-.mce-phone-screen nav svg { width: 15px; }
+.mce-phone-nav { margin-top: 16px; padding-top: 12px; display: flex; justify-content: space-between; border-top: 1px solid rgba(255,255,255,.09); }
+.mce-phone-nav span { display: grid; place-items: center; gap: 2px; color: rgba(255,255,255,.42); font-size: .4rem; }
+.mce-phone-nav span.is-active { color: #66dfd1; }
+.mce-phone-nav svg { width: 15px; }
 .mce-phone-note { position: absolute; z-index: 4; right: 3%; bottom: 50px; padding: 10px 13px; display: flex; align-items: center; gap: 7px; color: rgba(255,255,255,.76); border: 1px solid rgba(255,255,255,.16); border-radius: 999px; background: rgba(2,24,38,.72); font-size: .51rem; backdrop-filter: blur(10px); direction: rtl; }
 .mce-phone-note svg { width: 16px; color: #f4c247; }
 
@@ -229,7 +230,7 @@
   .mce-heading h2 { font-size: clamp(1.8rem, 6vw, 2.65rem); }
   .mce-dashboard-frame { min-height: 0; grid-template-columns: 1fr; }
   .mce-dashboard-side { display: none; }
-  .mce-dashboard-main { grid-template-rows: auto; }
+  .mce-dashboard-main, .mce-dashboard-panel { grid-template-rows: auto; }
   .mce-dashboard-summary { grid-template-columns: 1fr 1fr; }
   .mce-main-kpi { grid-column: 1 / -1; }
   .mce-chart { min-height: 240px; }

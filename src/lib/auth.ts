@@ -4,14 +4,24 @@ import { db } from "@/lib/db";
 import { randomToken, sha256 } from "@/lib/security";
 import type { Permission } from "@/lib/permissions";
 import { intersectPermissions, mergePermissions } from "@/lib/permissions";
+import type { Prisma } from "@prisma/client";
 
 const COOKIE_NAME = "money_coder_session";
 const SESSION_DAYS = 7;
 
-export async function createSession(userId: string) {
+export async function lockActiveAccount(tx: Prisma.TransactionClient, userId: string) {
+  const [user] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "User" WHERE id = ${userId}::uuid AND "deletedAt" IS NULL FOR UPDATE`;
+  return Boolean(user);
+}
+
+export async function createSessionRecord(tx: Prisma.TransactionClient, userId: string) {
   const token = randomToken();
   const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-  await db.session.create({ data: { userId, tokenHash: sha256(token), expiresAt } });
+  await tx.session.create({ data: { userId, tokenHash: sha256(token), expiresAt } });
+  return { token, expiresAt };
+}
+
+export async function setSessionCookie({ token, expiresAt }: Awaited<ReturnType<typeof createSessionRecord>>) {
   const store = await cookies();
   store.set(COOKIE_NAME, token, {
     httpOnly: true,
@@ -55,12 +65,32 @@ export async function requireUser() {
   return user;
 }
 
-export async function authorizeOrganization(userId: string, organizationId: string, permission: Permission) {
-  const membership = await db.organizationMembership.findFirst({
+export async function organizationGrants(userId: string, organizationId: string) {
+  const [membership, assignments] = await Promise.all([
+    directMembership(userId, organizationId),
+    delegatedGrants(userId, organizationId),
+  ]);
+  return new Set([
+    ...(membership ? mergePermissions(membership.role, membership.permissions) : []),
+    ...assignments.flatMap(assignment => assignment.permissions),
+  ]);
+}
+
+function directMembership(userId: string, organizationId: string) {
+  return db.organizationMembership.findFirst({
     where: { userId, organizationId, status: "ACTIVE", deletedAt: null, organization: { deletedAt: null } },
   });
+}
+
+export async function authorizeOrganization(userId: string, organizationId: string, permission: Permission) {
+  const membership = await directMembership(userId, organizationId);
   if (membership && mergePermissions(membership.role, membership.permissions).includes(permission)) return membership;
 
+  const assignments = await delegatedGrants(userId, organizationId);
+  return assignments.find(assignment => assignment.permissions.includes(permission))?.membership ?? null;
+}
+
+async function delegatedGrants(userId: string, organizationId: string) {
   const assignments = await db.engagementStaff.findMany({
     where: {
       userId,
@@ -74,10 +104,12 @@ export async function authorizeOrganization(userId: string, organizationId: stri
     },
     include: { membership: true, engagement: { select: { officeOrganizationId: true, permissions: true } } },
   });
-  for (const assignment of assignments) {
-    if (assignment.membership.organizationId !== assignment.engagement.officeOrganizationId) continue;
-    const allowed = intersectPermissions(assignment.permissions, assignment.engagement.permissions);
-    if (allowed.includes(permission)) return assignment.membership;
-  }
-  return null;
+  return assignments.filter(assignment => assignment.membership.organizationId === assignment.engagement.officeOrganizationId)
+    .map(assignment => ({
+      membership: assignment.membership,
+      permissions: intersectPermissions(
+        intersectPermissions(assignment.permissions, assignment.engagement.permissions),
+        mergePermissions(assignment.membership.role, assignment.membership.permissions),
+      ),
+    }));
 }

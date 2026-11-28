@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 
 function boundedInteger(value: string | undefined, fallback: number, minimum: number, maximum: number) {
@@ -13,10 +14,11 @@ export function organizationDocumentLimit() {
   return boundedInteger(process.env.ORGANIZATION_DOCUMENT_LIMIT, 100, 1, 10_000);
 }
 
-export async function organizationHasDocumentCapacity(organizationId: string, incomingBytes: number) {
-  const [count, aggregate] = await Promise.all([
-    db.fileAsset.count({ where: { organizationId, deletedAt: null } }),
-    db.fileAsset.aggregate({ where: { organizationId, deletedAt: null }, _sum: { sizeBytes: true } }),
-  ]);
-  return count < organizationDocumentLimit() && (aggregate._sum.sizeBytes ?? 0) + incomingBytes <= organizationStorageQuotaBytes();
+export async function organizationHasDocumentCapacity(organizationId: string, incomingBytes: number, client: Pick<Prisma.TransactionClient, "fileAsset"> = db) {
+  const capacity = await client.fileAsset.aggregate({
+    where: { organizationId, deletedAt: null },
+    _count: { _all: true },
+    _sum: { sizeBytes: true },
+  });
+  return capacity._count._all < organizationDocumentLimit() && (capacity._sum.sizeBytes ?? 0) + incomingBytes <= organizationStorageQuotaBytes();
 }

@@ -103,6 +103,63 @@ describe.skipIf(!enabled)("private document storage lifecycle", () => {
 
   it("rejects replayed finalization",async()=>{await loginAs(ownerA);const created=await upload(companyA,"replay.pdf","application/pdf",pdf);expect((await complete(companyA,created.token)).status).toBe(409);expect(await db.fileAsset.count({where:{storageKey:created.payload.finalKey}})).toBe(1);});
 
+  it("publishes one object and record when an upload is finalized concurrently", async () => {
+    await loginAs(ownerA);
+    const started = await initUpload(companyA, "concurrent.pdf", "application/pdf", pdf);
+    expect((await putUpload(started.body, pdf)).status).toBe(204);
+    const { payload } = verifyDocumentUploadTicket(started.body.token);
+    const replies = await Promise.all([complete(companyA, started.body.token), complete(companyA, started.body.token)]);
+    expect(replies.map(reply => reply.status).sort()).toEqual([201, 409]);
+    expect(await db.fileAsset.count({ where: { storageKey: payload.finalKey } })).toBe(1);
+    expect(testStorageHas(payload.finalKey)).toBe(true);
+  });
+
+  it("enforces the last remaining document slot across concurrent finalizations", async () => {
+    await loginAs(ownerA);
+    const count = await db.fileAsset.count({ where: { organizationId: companyA, deletedAt: null } });
+    vi.stubEnv("ORGANIZATION_DOCUMENT_LIMIT", String(count + 1));
+    try {
+      const first = await initUpload(companyA, "quota-first.pdf", "application/pdf", pdf);
+      const second = await initUpload(companyA, "quota-second.pdf", "application/pdf", pdf);
+      expect((await putUpload(first.body, pdf)).status).toBe(204);
+      expect((await putUpload(second.body, pdf)).status).toBe(204);
+      const replies = await Promise.all([complete(companyA, first.body.token), complete(companyA, second.body.token)]);
+      expect(replies.map(reply => reply.status).sort()).toEqual([201, 507]);
+      expect(await db.fileAsset.count({ where: { organizationId: companyA, deletedAt: null } })).toBe(count + 1);
+      const attempts = [first, second].map(attempt => verifyDocumentUploadTicket(attempt.body.token).payload);
+      expect(attempts.filter(payload => testStorageHas(payload.finalKey))).toHaveLength(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("refuses a document whose linked asset belongs to a different organization", async () => {
+    await loginAs(ownerA);
+    const storageKey = `organizations/${companyB}/${randomUUID()}`;
+    const asset = await db.fileAsset.create({ data: { organizationId: companyB, uploadedById: ownerB, kind: "OTHER", originalName: "foreign.pdf", storageKey, mimeType: "application/pdf", sizeBytes: pdf.length, sha256: sha256(pdf), storageProvider: "test-memory" } });
+    const document = await db.companyDocument.create({ data: { organizationId: companyA, fileAssetId: asset.id, category: "OTHER", title: "Foreign asset" } });
+    const route = `http://local.test/api/documents/${document.id}`;
+    const params = { params: Promise.resolve({ documentId: document.id }) };
+    expect((await downloadDocument(new Request(route), params)).status).toBe(404);
+    expect((await deleteDocument(new Request(route, { method: "DELETE" }), params)).status).toBe(404);
+    expect((await db.fileAsset.findUniqueOrThrow({ where: { id: asset.id } })).deletedAt).toBeNull();
+  });
+
+  it("blocks issuing and finalizing uploads while production scanning is unconfigured", async () => {
+    await loginAs(ownerA);
+    const started = await initUpload(companyA, "before-gate.pdf", "application/pdf", pdf);
+    expect((await putUpload(started.body, pdf)).status).toBe(204);
+    const { payload } = verifyDocumentUploadTicket(started.body.token);
+    vi.stubEnv("NODE_ENV", "production");
+    try {
+      expect((await initUpload(companyA, "after-gate.pdf", "application/pdf", pdf)).response.status).toBe(503);
+      expect((await complete(companyA, started.body.token)).status).toBe(503);
+      expect(await db.fileAsset.count({ where: { storageKey: payload.finalKey } })).toBe(0);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("cleans a disguised upload after server validation",async()=>{await loginAs(ownerA);const fake=Buffer.from("MZ disguised executable %%EOF");const started=await initUpload(companyA,"fake.pdf","application/pdf",fake);expect(started.response.status).toBe(200);expect((await putUpload(started.body,fake)).status).toBe(204);const payload=verifyDocumentUploadTicket(started.body.token).payload;expect((await complete(companyA,started.body.token)).status).toBe(400);expect(testStorageHas(payload.pendingKey)).toBe(false);expect(testStorageHas(payload.finalKey)).toBe(false);});
 
   it("removes both objects when the database write fails after promotion",async()=>{await loginAs(ownerA);const started=await initUpload(companyA,"db-failure.pdf","application/pdf",pdf);expect((await putUpload(started.body,pdf)).status).toBe(204);const payload=verifyDocumentUploadTicket(started.body.token).payload;const spy=vi.spyOn(db,"$transaction").mockRejectedValueOnce(new Error("fictional db failure"));const response=await complete(companyA,started.body.token);spy.mockRestore();expect(response.status).toBe(500);expect(testStorageHas(payload.pendingKey)).toBe(false);expect(testStorageHas(payload.finalKey)).toBe(false);});

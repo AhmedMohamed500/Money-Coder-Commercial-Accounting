@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createDocumentUploadTicket, verifyDocumentUploadTicket } from "@/lib/document-upload";
-import { normalizeOriginalFilename, validateDeclaredDocument, validateStoredDocument, validateUpload } from "@/lib/document-files";
+import { documentUploadsAllowed, normalizeOriginalFilename, readBoundedDocumentBody, validateDeclaredDocument, validateStoredDocument, validateUpload } from "@/lib/document-files";
+import { assertOrganizationObjectKey, getStorageAdapter } from "@/lib/storage";
 
 process.env.AUTH_SECRET = "unit-test-upload-ticket-secret-with-32-characters";
 
@@ -25,6 +26,40 @@ function xlsxArchive(entries = ["[Content_Types].xml", "_rels/.rels", "xl/workbo
 }
 
 describe("upload content validation", () => {
+  it("cancels an upload stream as soon as its declared size is exceeded", async () => {
+    const cancel = vi.fn();
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(1, 2, 3));
+        controller.enqueue(Uint8Array.of(4, 5, 6));
+      },
+      cancel,
+    });
+    await expect(readBoundedDocumentBody(body, 5)).rejects.toThrow("حجم المحتوى");
+    expect(cancel).toHaveBeenCalledOnce();
+  });
+
+  it("blocks production uploads and does not let a test adapter bypass that gate", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("STORAGE_TEST_MODE", "1");
+    try {
+      expect(documentUploadsAllowed()).toBe(false);
+      expect(() => getStorageAdapter("test-memory")).toThrow("misconfigured");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("requires a matching organization and upload stage for an object", () => {
+    const organization = "11111111-1111-4111-8111-111111111111";
+    const other = "22222222-2222-4222-8222-222222222222";
+    const id = "33333333-3333-4333-8333-333333333333";
+    const pending = `organizations/${organization}/pending/${id}`;
+    expect(() => assertOrganizationObjectKey(pending, organization, "pending")).not.toThrow();
+    expect(() => assertOrganizationObjectKey(pending, organization, "published")).toThrow("invalid-object");
+    expect(() => assertOrganizationObjectKey(pending, other, "pending")).toThrow("invalid-object");
+  });
+
   it("accepts a PDF signature", async () => {
     const file = new File([Buffer.from("%PDF-1.7 safe test\n%%EOF")], "test.pdf", { type: "application/pdf" });
     await expect(validateUpload(file)).resolves.toBeInstanceOf(Buffer);

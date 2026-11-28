@@ -1,0 +1,39 @@
+{
+  "name": "Money Coder - synthetic review status notification",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "UTC" },
+  "nodes": [
+    {
+      "id": "b31efe10-2475-4c89-b434-0772ae86682f",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "55cef5a0-4082-4946-ba25-c17952166bd7",
+      "name": "Synthetic Review Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "jsCode": "return [{ json: { version: 1, event: 'document.review-status-changed', eventId: 'evt-demo-change', organizationId: 'org-demo-a', documentId: 'doc-demo-a', reviewId: 'review-demo-a', occurredAt: '2026-11-30T10:00:00.000Z', previousStatus: 'IN_REVIEW', status: 'APPROVED' } }];"
+      }
+    },
+    {
+      "id": "99f9a951-fa2e-425a-89d3-6cf2fe269af4",
+      "name": "Mock Delivery Receipt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0],
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => ({ json: { organizationId: json.organizationId, eventId: json.eventId, deduplicationKey: json.organizationId + ':' + json.eventId, result: 'SIMULATED_ACCEPTED', notificationSent: false } }));"
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Synthetic Review Event", "type": "main", "index": 0 }]] },
+    "Synthetic Review Event": { "main": [[{ "node": "Mock Delivery Receipt", "type": "main", "index": 0 }]] }
+  }
+}

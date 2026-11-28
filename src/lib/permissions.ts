@@ -3,6 +3,10 @@ import type { MembershipRole, OrganizationType } from "@prisma/client";
 export const PERMISSIONS = [
   "organization:view",
   "organization:edit",
+  "settings:view",
+  "settings:manage",
+  "banking:view",
+  "banking:manage",
   "documents:view",
   "documents:manage",
   "members:view",
@@ -20,7 +24,7 @@ const ROLE_PERMISSIONS: Record<MembershipRole, Permission[]> = {
   OFFICE_ACCOUNTANT: ["organization:view", "organization:edit", "documents:view", "documents:manage", "engagements:view"],
   COMPANY_OWNER: [...PERMISSIONS],
   COMPANY_MANAGER: [...PERMISSIONS],
-  COMPANY_ACCOUNTANT: ["organization:view", "organization:edit", "documents:view", "documents:manage", "members:view", "engagements:view"],
+  COMPANY_ACCOUNTANT: ["organization:view", "organization:edit", "settings:view", "settings:manage", "banking:view", "banking:manage", "documents:view", "documents:manage", "members:view", "engagements:view"],
   REVIEWER: ["organization:view", "documents:view", "audit:view"],
   VIEWER: ["organization:view", "documents:view"],
 };

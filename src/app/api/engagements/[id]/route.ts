@@ -15,10 +15,12 @@ export async function PATCH(request:Request,{params}:{params:Promise<{id:string}
   const status=parsed.data.action==="ACCEPT"?"ACTIVE":parsed.data.action==="REJECT"?"REJECTED":"REVOKED";
   const existingPermissions=Array.isArray(engagement.permissions)?engagement.permissions.filter((item):item is string=>typeof item==="string"):[];
   const updated=await db.$transaction(async tx=>{
-    const row=await tx.officeCompanyEngagement.update({where:{id},data:{status,permissions:parsed.data.permissions??existingPermissions,acceptedAt:status==="ACTIVE"?new Date():engagement.acceptedAt,revokedAt:status==="REVOKED"?new Date():null}});
+    const changed=await tx.officeCompanyEngagement.updateMany({where:{id,status:engagement.status,revokedAt:null},data:{status,permissions:parsed.data.permissions??existingPermissions,acceptedAt:status==="ACTIVE"?new Date():engagement.acceptedAt,revokedAt:status==="REVOKED"?new Date():null}});
+    if (!changed.count) return null;
     if(status==="REVOKED") await tx.engagementStaff.deleteMany({where:{engagementId:id}});
-    return row;
+    return tx.officeCompanyEngagement.findUniqueOrThrow({where:{id}});
   });
+  if (!updated) return NextResponse.json({error:"تم تغيير حالة التفويض. حدّث الصفحة وأعد المحاولة."},{status:409});
   await writeAudit({organizationId:engagement.companyOrganizationId,actorUserId:user.id,action:`ENGAGEMENT_${status}`,entityType:"OfficeCompanyEngagement",entityId:id,request});
   return NextResponse.json(updated);
 }

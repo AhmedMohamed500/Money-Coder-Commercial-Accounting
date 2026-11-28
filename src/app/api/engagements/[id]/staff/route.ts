@@ -16,7 +16,12 @@ export async function POST(request:Request,{params}:{params:Promise<{id:string}>
   const engagementPermissions=new Set(validPermissions(engagement.permissions));
   const rolePermissions=new Set(mergePermissions(member.role,member.permissions));
   if(parsed.data.permissions.some(permission=>!engagementPermissions.has(permission)||!rolePermissions.has(permission))) return NextResponse.json({error:"صلاحيات الموظف يجب أن تكون ضمن صلاحيات التفويض ودوره في المكتب."},{status:400});
-  const assignment=await db.engagementStaff.upsert({where:{engagementId_membershipId:{engagementId:id,membershipId:member.id}},create:{engagementId:id,membershipId:member.id,userId:member.userId,permissions:parsed.data.permissions},update:{userId:member.userId,permissions:parsed.data.permissions}});
+  const assignment=await db.$transaction(async tx => {
+    const [active] = await tx.$queryRaw<Array<{ id: string }>>`SELECT id FROM "OfficeCompanyEngagement" WHERE id = ${id}::uuid AND status = 'ACTIVE' AND "revokedAt" IS NULL FOR UPDATE`;
+    if (!active) return null;
+    return tx.engagementStaff.upsert({where:{engagementId_membershipId:{engagementId:id,membershipId:member.id}},create:{engagementId:id,membershipId:member.id,userId:member.userId,permissions:parsed.data.permissions},update:{userId:member.userId,permissions:parsed.data.permissions}});
+  });
+  if (!assignment) return NextResponse.json({error:"التفويض لم يعد نشطًا."},{status:409});
   await writeAudit({organizationId:engagement.officeOrganizationId,actorUserId:user.id,action:"ENGAGEMENT_STAFF_ASSIGNED",entityType:"EngagementStaff",entityId:assignment.id,request});
   return NextResponse.json(assignment,{status:201});
 }

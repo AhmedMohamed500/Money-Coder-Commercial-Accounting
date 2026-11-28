@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Activity, Building2, Link2, Save, Send, UserPlus, Users } from "lucide-react";
 
 type Member={id:string;userId:string;role:string;status:string;user:{displayName:string;email:string}};
-type Engagement={id:string;status:string;createdAt:string|Date;company:{id:string;legalName:string;tradeName:string|null};staff:Array<{id:string;membershipId:string}>};
+type Engagement={id:string;status:string;createdAt:string|Date;company:{id:string;legalName:string;tradeName:string|null}};
 type Audit={id:string;action:string;createdAt:string|Date;entityType:string};
 type Office={id:string;legalName:string;tradeName:string|null;englishName:string|null;onboardingStatus:string;profile:{responsiblePerson:string|null;website:string|null;phone:string|null;publicEmail:string|null}|null;addresses:Array<{countryCode:string;governorate:string|null;city:string|null;addressLine:string;postalCode:string|null}>;memberships:Member[];officeEngagements:Engagement[];auditEvents:Audit[]};
 const v=(f:FormData,n:string)=>String(f.get(n)||"").trim();

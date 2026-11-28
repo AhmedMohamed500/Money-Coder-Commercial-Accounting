@@ -25,9 +25,35 @@ const XLSX_REQUIRED_ENTRIES = new Set([
 
 export class DocumentValidationError extends Error {}
 
+export function documentUploadsAllowed() {
+  // Production needs a verified malware scanning workflow before issuing or
+  // accepting uploads. Storage availability alone does not establish this.
+  return process.env.NODE_ENV !== "production";
+}
+
 export function maximumUploadBytes() {
   const configured = Number(process.env.MAX_UPLOAD_BYTES ?? 5_242_880);
   return Number.isSafeInteger(configured) && configured >= 1 && configured <= 10_485_760 ? configured : 5_242_880;
+}
+
+export async function readBoundedDocumentBody(stream: ReadableStream<Uint8Array>, maximumBytes: number) {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return Buffer.concat(chunks, length);
+      length += value.byteLength;
+      if (length > maximumBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw new DocumentValidationError("حجم المحتوى لا يطابق التصريح.");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
 }
 
 export function normalizeOriginalFilename(value: string) {

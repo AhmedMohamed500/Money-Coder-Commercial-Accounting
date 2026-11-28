@@ -1,0 +1,83 @@
+{
+  "name": "Money Coder - future synthetic bank intake and human review",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "UTC" },
+  "nodes": [
+    {
+      "id": "2781daaa-4269-494e-a60e-b39ec5944cce",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "6e3eb503-cc62-479a-80fa-4effde078db5",
+      "name": "Secure Intake Fixture",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "jsCode": "return [{ json: { synthetic: true, organizationId: 'org-demo-a', intakeId: 'intake-demo-001', fixture: 'synthetic-statement-v1' } }];"
+      }
+    },
+    {
+      "id": "5d35c4c5-91cd-4d33-a3ca-62355b4374fe",
+      "name": "Validate Fixture Marker",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0],
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => { if (json.synthetic !== true || json.fixture !== 'synthetic-statement-v1' || json.organizationId !== 'org-demo-a') throw new Error('Synthetic fixture only'); return { json: { ...json, fixtureValidated: true } }; });"
+      }
+    },
+    {
+      "id": "7a758f05-320d-4ccf-a1d2-cc0f85324f05",
+      "name": "Synthetic Extraction",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, 0],
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => ({ json: { ...json, bankMarker: 'DEMO_BANK_01', rows: [{ date: '2026-11-19', reference: 'DEMO-001', amountMinor: 12500, currency: 'EGP' }] } }));"
+      }
+    },
+    {
+      "id": "88ed182a-b61f-47c3-825c-a5a3b6005c4d",
+      "name": "Map Synthetic Bank",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [960, 0],
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => { if (json.bankMarker !== 'DEMO_BANK_01') throw new Error('Unmapped fixture bank'); return { json: { ...json, bankProfileId: 'bank-profile-demo' } }; });"
+      }
+    },
+    {
+      "id": "fb4198ba-52c4-41f5-87da-81a236dca132",
+      "name": "Excel Review Preview",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1200, 0],
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => ({ json: { synthetic: true, organizationId: json.organizationId, intakeId: json.intakeId, bankProfileId: json.bankProfileId, excelReview: { columns: ['date', 'reference', 'amountMinor', 'currency'], rows: json.rows, workbookGenerated: false } } }));"
+      }
+    },
+    {
+      "id": "08c23bcc-5783-43f7-853d-b003273fa776",
+      "name": "Human Approval and Import Boundary",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1440, 0],
+      "parameters": {
+        "jsCode": "return $input.all().map(({ json }) => ({ json: { ...json, state: 'AWAITING_HUMAN_APPROVAL', imported: false, posted: false } }));"
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Secure Intake Fixture", "type": "main", "index": 0 }]] },
+    "Secure Intake Fixture": { "main": [[{ "node": "Validate Fixture Marker", "type": "main", "index": 0 }]] },
+    "Validate Fixture Marker": { "main": [[{ "node": "Synthetic Extraction", "type": "main", "index": 0 }]] },
+    "Synthetic Extraction": { "main": [[{ "node": "Map Synthetic Bank", "type": "main", "index": 0 }]] },
+    "Map Synthetic Bank": { "main": [[{ "node": "Excel Review Preview", "type": "main", "index": 0 }]] },
+    "Excel Review Preview": { "main": [[{ "node": "Human Approval and Import Boundary", "type": "main", "index": 0 }]] }
+  }
+}

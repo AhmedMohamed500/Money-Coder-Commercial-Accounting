@@ -1,4 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isSameOriginMutation } from "@/lib/request-security";
+
+function harden(response: NextResponse, request: NextRequest) {
+  response.headers.set("content-security-policy", "base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'");
+  if (process.env.NODE_ENV === "production" && request.nextUrl.protocol === "https:") {
+    response.headers.set("strict-transport-security", "max-age=31536000");
+  }
+  return response;
+}
 
 export function proxy(request: NextRequest) {
   const pathname = request.nextUrl.pathname;
@@ -11,13 +20,27 @@ export function proxy(request: NextRequest) {
     });
   }
 
+  if (pathname.startsWith("/api/")) {
+    const id = crypto.randomUUID();
+    const headers = new Headers(request.headers);
+    headers.set("x-request-id", id);
+    const response = isSameOriginMutation(request)
+      ? NextResponse.next({ request: { headers } })
+      : NextResponse.json({ error: "مصدر الطلب غير مسموح.", requestId: id }, { status: 403 });
+    response.headers.set("x-request-id", id);
+    response.headers.set("cache-control", "no-store");
+    return harden(response, request);
+  }
+
   const protectedRoute = pathname.startsWith("/dashboard") || pathname.startsWith("/company") || pathname.startsWith("/office");
   if (protectedRoute && !request.cookies.has("money_coder_session")) {
     const login = new URL("/auth/login", request.url);
     login.searchParams.set("next", pathname);
-    return NextResponse.redirect(login);
+    return harden(NextResponse.redirect(login), request);
   }
-  return NextResponse.next();
+  const response = NextResponse.next();
+  if (pathname.startsWith("/auth/")) response.headers.set("referrer-policy", "no-referrer");
+  return harden(response, request);
 }
 
 export const config = { matcher: ["/((?!_next/|favicon.ico|robots.txt).*)"] };

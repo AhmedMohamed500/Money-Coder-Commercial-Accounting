@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { db } from "@/lib/db";
 import { authorizeOrganization } from "@/lib/auth";
+import { postgresRateLimitStore } from "@/lib/rate-limit";
 
 const marker = randomUUID();
 const ids: { users: string[]; organizations: string[] } = { users: [], organizations: [] };
@@ -38,11 +39,31 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("PostgreSQL tenant isolation a
     await db.engagementStaff.create({data:{engagementId:engagement.id,membershipId:membership.id,userId:staff.id,permissions:["organization:view","organization:edit"]}});
     expect(await authorizeOrganization(staff.id,company.id,"organization:view")).not.toBeNull();
     expect(await authorizeOrganization(staff.id,company.id,"organization:edit")).toBeNull();
+    await db.officeCompanyEngagement.update({ where: { id: engagement.id }, data: { permissions: ["organization:view", "organization:edit"] } });
+    expect(await authorizeOrganization(staff.id, company.id, "organization:edit")).not.toBeNull();
+    await db.organizationMembership.update({ where: { id: membership.id }, data: { role: "VIEWER" } });
+    expect(await authorizeOrganization(staff.id, company.id, "organization:edit")).toBeNull();
     await db.organizationMembership.update({where:{id:membership.id},data:{status:"SUSPENDED"}});
     expect(await authorizeOrganization(staff.id,company.id,"organization:view")).toBeNull();
     await db.organizationMembership.update({where:{id:membership.id},data:{status:"ACTIVE"}});
     await db.officeCompanyEngagement.update({where:{id:engagement.id},data:{status:"REVOKED",revokedAt:new Date()}});
     expect(await authorizeOrganization(staff.id,company.id,"organization:view")).toBeNull();
+  });
+
+  it.skipIf(process.env.RUN_RATE_LIMIT_DB_TEST !== "1")("serializes distributed rate-limit bucket updates on isolated PostgreSQL", async () => {
+    const host = new URL(process.env.DATABASE_URL ?? "").hostname;
+    expect(["127.0.0.1", "localhost", "[::1]"]).toContain(host);
+    await db.$executeRaw`CREATE TABLE money_coder_rate_limit (bucket_key text PRIMARY KEY, hits integer NOT NULL, expires_at timestamptz NOT NULL)`;
+    try {
+      const key = `fixture-${marker}`;
+      const results = await Promise.all(Array.from({ length: 8 }, () => postgresRateLimitStore.consume(key, 3, 10_000)));
+      expect(results.filter(result => result.allowed)).toHaveLength(3);
+      expect(results.filter(result => !result.allowed).every(result => result.retryAfter >= 1 && result.retryAfter <= 10)).toBe(true);
+      await db.$executeRaw`UPDATE money_coder_rate_limit SET expires_at = statement_timestamp() - interval '1 second' WHERE bucket_key = ${key}`;
+      expect((await postgresRateLimitStore.consume(key, 3, 10_000)).allowed).toBe(true);
+    } finally {
+      await db.$executeRaw`DROP TABLE money_coder_rate_limit`;
+    }
   });
 
   it("rejects an assignment whose membership belongs to a different office", async () => {

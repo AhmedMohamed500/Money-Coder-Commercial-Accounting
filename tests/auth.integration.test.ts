@@ -16,7 +16,7 @@ const cookieState = vi.hoisted(() => {
 vi.mock("next/headers", () => ({ cookies: async () => cookieState.store }));
 
 import { db } from "@/lib/db";
-import { sha256 } from "@/lib/security";
+import { hashPassword, randomToken, sha256 } from "@/lib/security";
 import { getSessionUser } from "@/lib/auth";
 import { POST as register } from "@/app/api/auth/register/route";
 import { GET as verifyEmail } from "@/app/api/auth/verify/route";
@@ -28,6 +28,11 @@ import { GET as getOrganization, PATCH as updateOrganization } from "@/app/api/o
 import { POST as createBankAccount } from "@/app/api/organizations/[id]/bank-accounts/route";
 import { DELETE as deleteBankAccount } from "@/app/api/organizations/[id]/bank-accounts/[accountId]/route";
 import { GET as downloadDocument } from "@/app/api/documents/[documentId]/route";
+import { POST as createInvitation } from "@/app/api/organizations/[id]/invitations/route";
+import { GET as acceptInvitation } from "@/app/api/invitations/accept/route";
+import { POST as requestEngagement } from "@/app/api/offices/[id]/engagements/route";
+import { PATCH as decideEngagement } from "@/app/api/engagements/[id]/route";
+import { POST as assignEngagementStaff } from "@/app/api/engagements/[id]/staff/route";
 
 const enabled = process.env.RUN_DB_TESTS === "1";
 const marker = randomUUID();
@@ -254,4 +259,95 @@ describe.skipIf(!enabled)("authentication and protected API workflow", () => {
     cookieState.jar.set("money_coder_session",expiredToken);
     expect(await getSessionUser()).toBeNull();
   });
+
+  it("returns an organization summary without bank, audit or administrative fields for a viewer", async () => {
+    const viewer = await db.user.create({ data: { email: `viewer-${marker}@test.local`, displayName: "Viewer", passwordHash: "test-only",
+      memberships: { create: { organizationId: companyId, role: "VIEWER" } } } });
+    ids.users.push(viewer.id);
+    const token = randomToken();
+    await db.session.create({ data: { userId: viewer.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 60_000) } });
+    cookieState.jar.set("money_coder_session", token);
+    const params = { params: Promise.resolve({ id: companyId }) };
+    const response = await getOrganization(new Request(`http://local.test/api/organizations/${companyId}`), params);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const data = await response.json();
+    expect(data.id).toBe(companyId);
+    expect(data.documents).toEqual([]);
+    for (const field of ["bankAccounts", "auditEvents", "memberships", "contacts", "fiscalYears", "accountingSettings"]) expect(data).not.toHaveProperty(field);
+    expect((await createBankAccount(jsonRequest(`http://local.test/api/organizations/${companyId}/bank-accounts`, { bankName: "Restricted" }), params)).status).toBe(403);
+  });
+
+  it("consumes only one concurrent reset and invalidates all outstanding tokens and sessions", async () => {
+    const user = await db.user.create({ data: { email: `race-${marker}@test.local`, displayName: "Race fixture", passwordHash: await hashPassword(firstPassword), emailVerifiedAt: new Date() } });
+    ids.users.push(user.id);
+    const tokens = [randomToken(), randomToken()];
+    const session = await db.session.create({ data: { userId: user.id, tokenHash: sha256(randomToken()), expiresAt: new Date(Date.now() + 60_000) } });
+    await db.passwordResetToken.createMany({ data: tokens.map(token => ({ userId: user.id, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 60_000) })) });
+    const url = "http://local.test/api/auth/reset";
+    const responses = await Promise.all(tokens.map(token => resetPassword(jsonRequest(url, { token, password: nextPassword }))));
+    expect(responses.map(response => response.status).sort()).toEqual([200, 400]);
+    expect(await db.passwordResetToken.count({ where: { userId: user.id, usedAt: null } })).toBe(0);
+    expect((await db.session.findUniqueOrThrow({ where: { id: session.id } })).revokedAt).not.toBeNull();
+    const winningToken = tokens[responses.findIndex(response => response.status === 200)];
+    expect((await resetPassword(jsonRequest(url, { token: winningToken, password: nextPassword }))).status).toBe(400);
+  }, 20_000);
+
+  it("keeps the account locked after five concurrent invalid logins", async () => {
+    const user = await db.user.create({ data: { email: `lock-${marker}@test.local`, displayName: "Lock fixture", passwordHash: await hashPassword(firstPassword), emailVerifiedAt: new Date() } });
+    ids.users.push(user.id);
+    const url = "http://local.test/api/auth/login";
+    const invalid = await Promise.all(Array.from({ length: 5 }, () => login(jsonRequest(url, { email: user.email, password: "WrongPassword1" }))));
+    expect(invalid.map(result => result.status)).toEqual([401, 401, 401, 401, 401]);
+    const locked = await db.user.findUniqueOrThrow({ where: { id: user.id } });
+    expect(locked.lockedUntil?.getTime()).toBeGreaterThan(Date.now());
+    expect((await login(jsonRequest(url, { email: user.email, password: firstPassword }))).status).toBe(401);
+  }, 20_000);
+
+  it("accepts an office invitation once and enforces company delegation through revocation", async () => {
+    const officeOwner = await db.user.findUniqueOrThrow({ where: { email: officeEmail }, include: { memberships: true } });
+    const companyOwner = await db.user.findUniqueOrThrow({ where: { email: companyEmail } });
+    const officeId = officeOwner.memberships[0].organizationId;
+    const officeParams = { params: Promise.resolve({ id: officeId }) };
+    const staff = await db.user.create({ data: { email: `invite-${marker}@test.local`, displayName: "Invited staff", passwordHash: "test-only", emailVerifiedAt: new Date() } });
+    ids.users.push(staff.id);
+    async function signInFixture(userId: string) {
+      const token = randomToken();
+      await db.session.create({ data: { userId, tokenHash: sha256(token), expiresAt: new Date(Date.now() + 60_000) } });
+      cookieState.jar.set("money_coder_session", token);
+    }
+
+    await signInFixture(officeOwner.id);
+    const url = `http://local.test/api/organizations/${officeId}/invitations`;
+    const invites = await Promise.all(Array.from({ length: 2 }, () => createInvitation(jsonRequest(url, { email: staff.email, role: "OFFICE_ACCOUNTANT" }), officeParams)));
+    expect(invites.map(response => response.status).sort()).toEqual([201, 409]);
+    const invitationUrl = (await invites.find(response => response.status === 201)!.json()).devInvitationUrl;
+    await signInFixture(staff.id);
+    const acceptances = await Promise.all(Array.from({ length: 2 }, () => acceptInvitation(new Request(invitationUrl))));
+    expect(acceptances.filter(result => result.headers.get("location")?.endsWith("invite=accepted"))).toHaveLength(1);
+    const membership = await db.organizationMembership.findFirstOrThrow({ where: { userId: staff.id, organizationId: officeId } });
+    expect(membership.role).toBe("OFFICE_ACCOUNTANT");
+
+    await signInFixture(officeOwner.id);
+    const engagement = await requestEngagement(jsonRequest(`http://local.test/api/offices/${officeId}/engagements`, { companyOrganizationId: companyId }), officeParams);
+    expect(engagement.status).toBe(201);
+    const { id } = await engagement.json();
+    const routeParams = { params: Promise.resolve({ id }) };
+    const transition = (action: string) => new Request(`http://local.test/api/engagements/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action }) });
+    expect((await decideEngagement(transition("ACCEPT"), routeParams)).status).toBe(403);
+    await signInFixture(companyOwner.id);
+    expect((await decideEngagement(transition("ACCEPT"), routeParams)).status).toBe(200);
+    await signInFixture(officeOwner.id);
+    expect((await assignEngagementStaff(jsonRequest(`http://local.test/api/engagements/${id}/staff`, { membershipId: membership.id, permissions: ["organization:view"] }), routeParams)).status).toBe(201);
+    await signInFixture(staff.id);
+    const companyParams = { params: Promise.resolve({ id: companyId }) };
+    const read = () => getOrganization(new Request(`http://local.test/api/organizations/${companyId}`), companyParams);
+    const allowed = await read();
+    expect(allowed.status).toBe(200);
+    expect(await allowed.json()).not.toHaveProperty("bankAccounts");
+    await signInFixture(companyOwner.id);
+    expect((await decideEngagement(transition("REVOKE"), routeParams)).status).toBe(200);
+    await signInFixture(staff.id);
+    expect((await read()).status).toBe(403);
+  }, 20_000);
 });

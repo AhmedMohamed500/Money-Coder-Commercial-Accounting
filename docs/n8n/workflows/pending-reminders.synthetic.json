@@ -1,0 +1,39 @@
+{
+  "name": "Money Coder - synthetic pending review reminders",
+  "active": false,
+  "settings": { "executionOrder": "v1", "timezone": "UTC" },
+  "nodes": [
+    {
+      "id": "845ac9eb-6acf-407c-8147-b25ee59297a9",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, 0],
+      "parameters": {}
+    },
+    {
+      "id": "5e5b762f-eaed-4345-af88-1dd79ba707d1",
+      "name": "Synthetic Reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "jsCode": "const base = { version: 1, event: 'document.review-reminder-due', organizationId: 'org-demo-a', documentId: 'doc-demo-b', reviewId: 'review-demo-b', occurredAt: '2026-11-30T10:00:00.000Z' };\nreturn [\n  { json: { reminder: { ...base, eventId: 'evt-demo-assigned', recipientRole: 'ASSIGNED_ACCOUNTANT', dueAt: '2026-11-30T10:15:00.000Z' }, status: 'QUEUED' } },\n  { json: { reminder: { ...base, eventId: 'evt-demo-reviewer', recipientRole: 'REVIEWER', dueAt: '2026-11-30T11:00:00.000Z' }, status: 'QUEUED' } },\n  { json: { reminder: { ...base, eventId: 'evt-demo-manager', recipientRole: 'FINANCE_MANAGER', dueAt: '2026-11-30T10:20:00.000Z' }, status: 'CANCELLED' } }\n];"
+      }
+    },
+    {
+      "id": "53e9257e-4ad0-4265-b80c-a243700ffa9e",
+      "name": "Select Due Reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0],
+      "parameters": {
+        "jsCode": "const now = '2026-11-30T10:30:00.000Z';\nreturn $input.all().filter(({ json }) => json.reminder.organizationId === 'org-demo-a' && json.status === 'QUEUED' && json.reminder.dueAt <= now).map(({ json }) => ({ json: { eventId: json.reminder.eventId, organizationId: json.reminder.organizationId, recipientRole: json.reminder.recipientRole, result: 'SIMULATED_DUE', notificationSent: false } }));"
+      }
+    }
+  ],
+  "connections": {
+    "Manual Trigger": { "main": [[{ "node": "Synthetic Reminders", "type": "main", "index": 0 }]] },
+    "Synthetic Reminders": { "main": [[{ "node": "Select Due Reminders", "type": "main", "index": 0 }]] }
+  }
+}

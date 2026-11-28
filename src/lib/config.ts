@@ -48,7 +48,7 @@ export function emailConfigured() {
 export function privateStorageConfiguration(): PrivateStorageConfiguration {
   const provider = process.env.PRIVATE_STORAGE_PROVIDER?.trim() || (process.env.NODE_ENV === "production" ? "" : "local-dev");
   if (provider === "local-dev" && process.env.NODE_ENV !== "production") return { configured: true };
-  if (provider === "test-memory" && (process.env.NODE_ENV === "test" || process.env.STORAGE_TEST_MODE === "1")) return { configured: true };
+  if (provider === "test-memory" && process.env.NODE_ENV !== "production" && (process.env.NODE_ENV === "test" || process.env.STORAGE_TEST_MODE === "1")) return { configured: true };
   if (!provider) return { configured: false, reason: "PRIVATE_STORAGE_PROVIDER is missing" };
   if (provider !== "neon") return { configured: false, reason: "PRIVATE_STORAGE_PROVIDER is unsupported" };
 

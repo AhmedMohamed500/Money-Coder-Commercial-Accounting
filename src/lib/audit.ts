@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import type { Prisma } from "@prisma/client";
+import { clientIp } from "@/lib/rate-limit";
 
 export async function writeAudit(input: {
   organizationId?: string;
@@ -20,8 +21,8 @@ export async function writeAudit(input: {
       entityType: input.entityType,
       entityId: input.entityId,
       metadata: input.metadata ?? {},
-      ipAddress: input.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim(),
-      userAgent: input.request?.headers.get("user-agent"),
+      ipAddress: input.request ? clientIp(input.request) : undefined,
+      userAgent: input.request?.headers.get("user-agent")?.slice(0, 512),
     },
   });
 }
