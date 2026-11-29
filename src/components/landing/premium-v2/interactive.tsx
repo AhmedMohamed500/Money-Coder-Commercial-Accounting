@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { BookOpen, Building2, Check, ClipboardCheck, FileCheck2, FileSearch, GitBranch, ListChecks, Menu, ShieldCheck, UsersRound, X } from "lucide-react";
+import { demoTourHref } from "@/components/product/demo-entrypoints";
 import { ShowcaseTabs } from "../final/showcase-tabs";
 
 const sections = [
@@ -138,7 +139,7 @@ export function GuardianShowcase() {
         <h2 id="mc2-guardian-title">الملاحظة المالية تبدأ بالدليل.</h2>
         <p>تتبّع احتمال وجود حركة مكررة من الاكتشاف إلى التصحيح. تُسند الملاحظة إلى مراجع، ويبقى اعتماد التصحيح وإعادة فحصه جزءًا من المسار البشري.</p>
         <p className="mc2-guardian-note">رقابة محاكية على بيانات افتراضية. تعتمد قرارات العرض على تفاعل المراجع.</p>
-        <Link className="mc2-text-link" href="/demo">استكشف Guardian داخل العرض</Link>
+        <Link className="mc2-text-link" href={demoTourHref("guardian")} prefetch={false}>استكشف Guardian داخل العرض</Link>
       </div>
       <div className="mc2-finding">
         <div className="mc2-finding-top"><span><ShieldCheck /> سجل الملاحظات</span><span className="mc2-demo-label">بيانات افتراضية</span></div>

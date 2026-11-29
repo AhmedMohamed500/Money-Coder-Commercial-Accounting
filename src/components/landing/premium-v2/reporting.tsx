@@ -3,6 +3,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { BarChart3, BookOpen, Building2, CircleCheck, Columns3, FileChartColumn, LayoutDashboard, ShieldCheck, Wallet } from "lucide-react";
+import { demoReportHref, type ReportView } from "@/components/product/demo-entrypoints";
 import { ShowcaseTabs } from "../final/showcase-tabs";
 import {
   amount, closingBank, expenseMix, expenses, journal, ledger, openingBank, percent,
@@ -16,6 +17,17 @@ const reportTabs = [
   ["trends", "تحليل الاتجاهات"], ["management", "لوحات الإدارة"],
 ] as const;
 type Report = typeof reportTabs[number][0];
+
+const demoDestinations: Record<Report, readonly [ReportView, string]> = {
+  statements: ["income", "افتح قائمة الدخل في العرض"],
+  trial: ["trial", "افتح ميزان المراجعة في العرض"],
+  ledger: ["ledger", "افتح دفتر الأستاذ في العرض"],
+  journal: ["journal", "افتح دفتر اليومية في العرض"],
+  indicators: ["kpi", "افتح لوحة المؤشرات في العرض"],
+  analysis: ["kpi", "استكشف المؤشرات والتحليل في العرض"],
+  trends: ["kpi", "راجع مؤشرات الفترة في العرض"],
+  management: ["kpi", "افتح لوحة المؤشرات في العرض"],
+};
 
 const reportTitles: Record<Report, string> = {
   statements: "المركز المالي وقائمة الدخل",
@@ -173,6 +185,7 @@ export function HeroDashboard() {
 
 export function ReportingShowcase() {
   const [report, setReport] = useState<Report>("statements");
+  const [destination, action] = demoDestinations[report];
   return <section className="mc2-section mc2-reporting" id="reports" aria-labelledby="mc2-reports-title">
     <div className="mc2-shell">
       <div className="mc2-report-intro" data-reveal>
@@ -207,7 +220,12 @@ export function ReportingShowcase() {
           </div>
         </div>
       </div>
-      <div className="mc2-report-caption"><span>معاينة للربع الثاني · الأرقام بالجنيه المصري</span><Link href="/demo">استكشف التقارير في تجربة المنتج</Link></div>
+      <div className="mc2-report-caption">
+        <span>معاينة للربع الثاني · يستخدم العرض بيانات شركة افتراضية أخرى</span>
+        <div><Link href={demoReportHref(destination)} prefetch={false}>{action}</Link>
+          {report === "statements" && <Link href={demoReportHref("position")} prefetch={false}>افتح المركز المالي في العرض</Link>}
+        </div>
+      </div>
     </div>
   </section>;
 }

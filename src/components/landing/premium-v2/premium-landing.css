@@ -185,6 +185,7 @@ html:has(.mc2) { scroll-behavior: smooth; scroll-padding-top: 6rem; }
 .mc2-report-tabs button[aria-selected="true"] { background: #123148; color: white; }
 .mc2-report-tabs button[aria-selected="true"]::after { content: ""; position: absolute; height: 2px; inset: auto 30% 4px; background: var(--mint); border-radius: 1px; }
 .mc2-report-caption { display: flex; gap: .4rem 1rem; flex-wrap: wrap; justify-content: space-between; color: var(--muted); padding-block-start: .8rem; font-size: .9rem; }
+.mc2-report-caption > div { display: flex; gap: .45rem 1rem; flex-wrap: wrap; }
 .mc2-report-caption a { color: var(--teal); font-weight: 740; text-decoration: underline; text-underline-offset: .2em; }
 
 /* Workflow, evidence and audience */

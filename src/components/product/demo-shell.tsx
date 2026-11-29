@@ -13,6 +13,8 @@ import { useDemo } from "@/demo/state/demo-provider";
 import { useDemoFormats, useDemoText } from "@/demo/state/use-demo-text";
 import { handleDemoTabKey } from "./demo-tab-keyboard";
 import { FinancialReports } from "./financial-reports";
+import { ClientDemoJourney } from "./client-demo-journey";
+import { parseDemoEntrypoint, type DemoEntrypoint } from "./demo-entrypoints";
 import { buildAccountBalances, buildDemoReport } from "@/application/demo/reporting";
 import { isBalanced, sumJournalSide, type DemoReport, type DemoRole, type DemoSection, type JournalLine, type ReviewStatus } from "@/domain/demo/types";
 import { isExternalErpSource } from "@/domain/financial-twin/types";
@@ -89,8 +91,39 @@ export function DemoShell() {
   const t = useDemoText();
   const { state, service, operation, execute, retry, clearFeedback } = useDemo();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [entrypoint, setEntrypoint] = useState<DemoEntrypoint | null>(null);
+  const [tourPeriod, setTourPeriod] = useState("");
   const organization = state.organizations.find(item => item.id === state.currentOrganizationId)!;
   const currentSection = sectionItems.find(item => item.id === state.currentSection)!;
+  const activeEntry = entrypoint?.section === state.currentSection ? entrypoint : null;
+  const scenarioAfterContent = state.currentSection === "reports" || Boolean(activeEntry?.tour);
+
+  useEffect(() => {
+    function followFragment() {
+      const target = parseDemoEntrypoint(window.location.hash);
+      setEntrypoint(target);
+      if (target && service.snapshot().currentSection !== target.section) {
+        void execute("navigate", () => service.navigate(target.section));
+      }
+    }
+    const frame = requestAnimationFrame(followFragment);
+    window.addEventListener("hashchange", followFragment);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("hashchange", followFragment);
+    };
+  }, [execute, service]);
+
+  useEffect(() => {
+    if (!activeEntry) return;
+    const frame = requestAnimationFrame(() => {
+      const container = document.getElementById(activeEntry.tour ? "client-journey" : "financial-reports-center");
+      const title = document.getElementById(activeEntry.tour ? "client-journey-title" : "frc-panel");
+      container?.scrollIntoView({ block: "start", behavior: "instant" });
+      title?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeEntry]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -102,6 +135,10 @@ export function DemoShell() {
   }, [menuOpen]);
 
   const navigate = (section: DemoSection) => {
+    if (entrypoint) {
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      setEntrypoint(null);
+    }
     void execute("navigate", () => service.navigate(section));
     setMenuOpen(false);
   };
@@ -137,7 +174,8 @@ export function DemoShell() {
         <div className="demo-page-heading"><div><span>{t(formatFinancialTerm(currentSection.term, state.displayMode))}</span><h1>{t(organization.tradeName)}</h1><p>{t("أنت تستعرض دور: ")}{t(roleLabels[state.currentRole])}{t(" — جميع الأسماء والأرقام افتراضية.")}</p></div><div className="demo-heading-actions"><DemoNotifications key={organization.id} /><span><Activity /> {state.audit.filter(item => !item.organizationId || item.organizationId === organization.id).length}{t(" نشاط")}</span></div></div>
         <div className="demo-data-warning" role="note"><ShieldCheck /><p><strong>{t("بيئة محاكاة آمنة:")}</strong>{t(" استخدم بيانات العرض فقط. لا تُدخل معلومات مالية أو شخصية حقيقية.")}</p></div>
         {operation.status !== "idle" && <div className={`demo-operation is-${operation.status}`} role={operation.status === "error" ? "alert" : "status"} aria-live="polite"><span className="demo-operation-dot" /> <p>{t(operation.status === "loading" ? operation.message : operation.status === "error" ? operation.error : operation.message)}</p>{operation.status === "error" && operation.retryable && <button type="button" onClick={() => void retry()}><RefreshCcw />{t(" إعادة المحاولة")}</button>}<button type="button" aria-label={t("إغلاق الرسالة")} onClick={clearFeedback}><X /></button></div>}
-        {state.currentSection !== "reports" && <ScenarioGuide key="scenario" />}
+        {activeEntry?.tour && <ClientDemoJourney step={activeEntry.tour} />}
+        {!scenarioAfterContent && <ScenarioGuide key="scenario" />}
         {state.currentSection === "overview" && <Overview />}
         {state.currentSection === "company" && <CompanySetup key={organization.id} />}
         {state.currentSection === "office" && <OfficeCenter />}
@@ -145,7 +183,9 @@ export function DemoShell() {
         {state.currentSection === "reviews" && <ReviewCenter key={organization.id} />}
         {state.currentSection === "accounting" && <AccountingCore key={organization.id} />}
         {state.currentSection === "banking" && <BankWorkflow key={organization.id} />}
-        {state.currentSection === "reports" && <FinancialReports />}
+        {state.currentSection === "reports" && <FinancialReports entry={activeEntry?.report ? {
+          key: activeEntry.key, view: activeEntry.report, accountCode: activeEntry.accountCode,
+        } : undefined} tourPeriod={activeEntry?.tour ? { id: tourPeriod, change: setTourPeriod } : undefined} />}
         {state.currentSection === "financial-close" && <FinancialCloseCenter />}
         {state.currentSection === "financial-twin" && <FinancialTwinWorkspace key={`${organization.id}-${state.importBatches.filter(item => item.organizationId === organization.id).length}`} />}
         {state.currentSection === "data-quality" && <DataQualityCenter />}
@@ -156,7 +196,7 @@ export function DemoShell() {
         {state.currentSection === "roi" && <CommercialValueCenter />}
         {state.currentSection === "plans" && <Plans />}
         {state.currentSection === "settings" && <SettingsHelp />}
-        {state.currentSection === "reports" && <ScenarioGuide key="scenario" />}
+        {scenarioAfterContent && <ScenarioGuide key="scenario" />}
       </main>
       <footer className="demo-footer-mobile">{t("وضع تجريبي — لا توجد اتصالات بخدمات الإنتاج")}</footer>
     </div>

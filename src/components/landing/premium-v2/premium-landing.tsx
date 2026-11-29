@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { BadgeCheck, Building2, ChartNoAxesCombined, ChevronDown, ClipboardCheck, FolderLock, Landmark, LayoutGrid, ShieldCheck, UserRoundCheck, UsersRound } from "lucide-react";
+import { demoTourHref } from "@/components/product/demo-entrypoints";
 import { Brand, GuardianShowcase, Industries, LandingMotion, Navigation, OfficePreview, Workflow } from "./interactive";
 import { HeroDashboard, ReportingShowcase } from "./reporting";
 import "./premium-landing.css";
@@ -15,7 +16,7 @@ function Hero() {
         <p>نظّم ملفات الكيانات، وحدّد مسؤوليات الفريق، وأدر تفويض المكتب من مساحة عمل واحدة. استكشف الدورة المحاسبية كاملة ببيانات افتراضية.</p>
         <div className="mc2-actions">
           <a className="mc2-btn mc2-btn-gold" href="#request-demo">اطلب عرضًا توضيحيًا</a>
-          <Link className="mc2-btn mc2-btn-outline" href="/demo" prefetch={false}>شاهد تجربة المنتج</Link>
+          <Link className="mc2-btn mc2-btn-outline" href={demoTourHref()} prefetch={false}>شاهد تجربة المنتج</Link>
         </div>
       </div>
       <HeroDashboard />
@@ -117,9 +118,9 @@ function Conversion({ signedIn }: { signedIn: boolean }) {
   return <section id="request-demo" className="mc2-conversion" aria-labelledby="mc2-conversion-title">
     <div className="mc2-shell mc2-conversion-inner" data-reveal>
       <div><span className="mc2-kicker"><BadgeCheck /> تجربة المنتج</span><h2 id="mc2-conversion-title">ابدأ بتنظيم أعمالك المالية بصورة أوضح.</h2>
-        <p>استكشف التقارير والرقابة ببيانات افتراضية، أو ابدأ إعداد مساحة العمل.</p></div>
+        <p>اتبع جولة من خمس دقائق عبر القيود والتقارير والرقابة ببيانات افتراضية، أو ابدأ إعداد مساحة العمل.</p></div>
       <div className="mc2-conversion-actions">
-        <Link className="mc2-btn mc2-btn-gold" href="/demo" prefetch={false}>افتح العرض التفاعلي</Link>
+        <Link className="mc2-btn mc2-btn-gold" href={demoTourHref()} prefetch={false}>افتح العرض التفاعلي</Link>
         <Link className="mc2-btn mc2-btn-outline" href={signedIn ? "/dashboard" : "/auth/register"}>{signedIn ? "افتح مساحة العمل" : "إنشاء حساب"}</Link>
         <p>العروض المجدولة تحتاج قناة تواصل معتمدة. العرض التفاعلي متاح الآن.</p>
       </div>

@@ -5,6 +5,8 @@ import { statementBalance, type AccountBalance } from "@/application/demo/report
 import { useDemo } from "@/demo/state/demo-provider";
 import { useDemoFormats, useDemoText } from "@/demo/state/use-demo-text";
 import { sumJournalSide, type Account, type JournalEntry } from "@/domain/demo/types";
+import { translateDemoText } from "@/i18n/demo/translate";
+import type { ReportView } from "./demo-entrypoints";
 import { handleDemoTabKey } from "./demo-tab-keyboard";
 import "./financial-reports.css";
 
@@ -17,7 +19,7 @@ const tabs = [
   ["kpi", "المؤشرات المالية", "لوحة المؤشرات المالية"],
 ] as const;
 
-type View = typeof tabs[number][0];
+type ReportEntry = { key: string; view: ReportView; accountCode?: string };
 type Text = (value: string) => string;
 type Cell = string | number | { label: string; open: () => void } | { balance: number };
 type Row = { id: string; cells: Cell[]; kind?: "subtotal" | "total" };
@@ -76,38 +78,49 @@ function Notice({ children, kind = "empty" }: { children: ReactNode; kind?: "emp
   return <p className={"frc-notice frc-notice-" + kind} role={kind === "error" ? "alert" : "status"}><FileText aria-hidden="true" />{children}</p>;
 }
 
-export function FinancialReports() {
+export function FinancialReports({ entry, tourPeriod }: { entry?: ReportEntry; tourPeriod?: { id: string; change: (id: string) => void } }) {
   const { state, service, execute, operation } = useDemo();
   const t = useDemoText();
   const { money: formatMoney } = useDemoFormats();
-  const [view, setView] = useState<View>("income");
+  const [selection, setSelection] = useState({ key: entry?.key, view: entry?.view ?? "income" });
   const [periodId, setPeriodId] = useState("");
   const [accountId, setAccountId] = useState("");
   const [journalId, setJournalId] = useState("");
   const [cumulative, setCumulative] = useState(false);
+  if (entry?.key !== selection.key) {
+    setSelection({ key: entry?.key, view: entry?.view ?? "income" });
+    setAccountId("");
+    setJournalId("");
+    setCumulative(false);
+  }
   const [generated] = useState(() => new Date().toISOString());
   const [feedback, setFeedback] = useState<{ key: string; error: boolean }>();
   const toolbarMenu = useRef<HTMLDetailsElement>(null);
   const organization = state.organizations.find(item => item.id === state.currentOrganizationId)!;
   const periods = state.financialPeriods.filter(item => item.organizationId === organization.id);
-  const period = periods.find(item => item.id === periodId);
+  const period = periods.find(item => item.id === (tourPeriod?.id ?? periodId));
   const mode = state.displayMode;
+  const view = selection.view;
+  const setView = (next: ReportView) => setSelection({ key: entry?.key, view: next });
   const locale = mode === "EN" ? "en-US" : "ar-EG";
   const money = (value: number) => formatMoney(value, organization.currency);
   const data = buildReportCenter(state, organization.id, period);
   const ledgerAccounts = data.activity.map(({ account }) => account);
-  const activeAccount = ledgerAccounts.find(account => account.id === accountId) ?? ledgerAccounts.find(account => account.code === "1110") ?? ledgerAccounts[0];
+  const activeAccount = ledgerAccounts.find(account => account.id === accountId)
+    ?? ledgerAccounts.find(account => account.code === (entry?.accountCode ?? "1110"))
+    ?? ledgerAccounts[0];
   const activeJournal = data.ledgerEntries.find(entry => entry.id === journalId);
   const viewingPriorJournal = Boolean(period && activeJournal && activeJournal.date < period.startsAt);
   const asOfLedger = Boolean(period && cumulative);
   const waiting = operation.status === "loading" && operation.key === "switch-context";
-  const title = t(tabs.find(([id]) => id === view)![2]);
+  const titleKey = tabs.find(([id]) => id === view)![2];
+  const title = t(titleKey);
   const periodName = period ? t(period.name) : t("كل الفترات");
   const periodDates = period ? dateText(period.startsAt, locale) + " — " + dateText(period.endsAt, locale) : undefined;
   const exportKey = [organization.id, period?.id, view, activeAccount?.id, asOfLedger].join("/");
   const accountNames = new Map(ledgerAccounts.map(account => [account.id, account]));
 
-  const changeView = (next: View) => {
+  const changeView = (next: ReportView) => {
     setView(next);
     setCumulative(false);
     setJournalId("");
@@ -130,7 +143,7 @@ export function FinancialReports() {
     row?.focus();
   };
   const changePeriod = (id: string) => {
-    setPeriodId(id);
+    (tourPeriod?.change ?? setPeriodId)(id);
     setCumulative(false);
     setJournalId("");
   };
@@ -252,7 +265,7 @@ export function FinancialReports() {
   const positionBalanced = statement.assetsMinor === statement.liabilitiesMinor + statement.equityMinor;
   const trialBalanced = data.trialTotals[0] === data.trialTotals[1] && data.trialTotals[2] === data.trialTotals[3] && data.trialTotals[4] === data.trialTotals[5];
 
-  return <section className="frc" aria-label={t("مركز التقارير المالية")} data-report={view}>
+  return <section className="frc" id="financial-reports-center" aria-label={t("مركز التقارير المالية")} data-report={view}>
     <div className="frc-controls">
       <div className="frc-toolbar">
         <div className="frc-filters">
@@ -279,14 +292,18 @@ export function FinancialReports() {
       <div className="frc-tabs" role="tablist" aria-label={t("التقارير المالية")}>
         {tabs.map(([id, label], index) => <button type="button" role="tab" key={id} id={"frc-tab-" + id} aria-selected={view === id}
           aria-controls="frc-panel" tabIndex={view === id ? 0 : -1} onClick={() => changeView(id)}
-          onKeyDown={event => handleDemoTabKey(event, index, next => changeView(tabs[next][0]))}>{t(label)}</button>)}
+          aria-label={mode === "BILINGUAL" ? label : undefined}
+          aria-describedby={mode === "BILINGUAL" ? "frc-tab-" + id + "-en" : undefined}
+          onKeyDown={event => handleDemoTabKey(event, index, next => changeView(tabs[next][0]))}>
+          {t(label)}{mode === "BILINGUAL" && <span className="frc-tab-translation" lang="en" dir="ltr" id={"frc-tab-" + id + "-en"}>{translateDemoText("EN", label)}</span>}
+        </button>)}
       </div>
     </div>
     <article className="frc-paper" data-paper={printWide ? "wide" : "portrait"} role="tabpanel" id="frc-panel"
       aria-labelledby={"frc-tab-" + view} aria-busy={waiting} tabIndex={0}>
       <header className="frc-cover">
         <div className="frc-cover-brand"><span className="frc-brand" dir="ltr"><span aria-hidden="true">▥</span> Money Coder</span><span className="frc-demo-tag">{t("بيانات افتراضية فقط")}</span></div>
-        <h2>{title}</h2>
+        <h2>{title}{mode === "BILINGUAL" && <span className="frc-title-translation" lang="en" dir="ltr">{translateDemoText("EN", titleKey)}</span>}</h2>
         <dl className="frc-meta">
           <div><dt>{t("الشركة")}</dt><dd>{t(organization.tradeName)}</dd></div>
           <div><dt>{t("الفترة المالية")}</dt><dd><span>{periodName}</span>{periodDates && <small><bdi>{periodDates}</bdi></small>}</dd></div>
