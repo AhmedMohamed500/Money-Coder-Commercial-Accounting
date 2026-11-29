@@ -9,6 +9,10 @@ export interface AccountBalance {
   balanceMinor: number;
 }
 
+export function statementBalance({ account, balanceMinor }: AccountBalance) {
+  return balanceMinor * account.statementSign;
+}
+
 export function buildAccountBalances(state: DemoState, organizationId: OrganizationId, range?: { from?: string; to?: string }): AccountBalance[] {
   const accounts = state.accounts.filter(account => account.organizationId === organizationId);
   const totals = new Map<string, { debit: number; credit: number }>();
@@ -36,7 +40,10 @@ export function buildDemoReport(state: DemoState, organizationId: OrganizationId
     return { account, debitMinor: Math.max(balance.rawBalanceMinor, 0), creditMinor: Math.max(-balance.rawBalanceMinor, 0) };
   }).filter(row => row.debitMinor || row.creditMinor);
 
-  const balanceFor = (account: Account) => (balances.find(item => item.account.id === account.id)?.balanceMinor ?? 0) * account.statementSign;
+  const balanceFor = (account: Account) => {
+    const balance = balances.find(item => item.account.id === account.id);
+    return balance ? statementBalance(balance) : 0;
+  };
   const sumType = (type: Account["type"]) => accounts.filter(account => account.type === type && account.postingAllowed).reduce((sum, account) => sum + balanceFor(account), 0);
   const revenueMinor = sumType("REVENUE");
   const expenseMinor = sumType("EXPENSE");
@@ -44,7 +51,7 @@ export function buildDemoReport(state: DemoState, organizationId: OrganizationId
   const positionBalances = range?.from ? buildAccountBalances(state, organizationId, { to: range.to }) : balances;
   const positionTotal = (type: Account["type"]) => positionBalances
     .filter(({ account }) => account.type === type && account.postingAllowed)
-    .reduce((sum, { account, balanceMinor }) => sum + balanceMinor * account.statementSign, 0);
+    .reduce((sum, balance) => sum + statementBalance(balance), 0);
   const assetsMinor = positionTotal("ASSET");
   const liabilitiesMinor = positionTotal("LIABILITY");
   const cumulativeProfit = range?.from ? positionTotal("REVENUE") - positionTotal("EXPENSE") : profitMinor;

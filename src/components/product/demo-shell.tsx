@@ -12,6 +12,7 @@ import {
 import { useDemo } from "@/demo/state/demo-provider";
 import { useDemoFormats, useDemoText } from "@/demo/state/use-demo-text";
 import { handleDemoTabKey } from "./demo-tab-keyboard";
+import { FinancialReports } from "./financial-reports";
 import { buildAccountBalances, buildDemoReport } from "@/application/demo/reporting";
 import { isBalanced, sumJournalSide, type DemoReport, type DemoRole, type DemoSection, type JournalLine, type ReviewStatus } from "@/domain/demo/types";
 import { isExternalErpSource } from "@/domain/financial-twin/types";
@@ -66,10 +67,6 @@ const statusLabels: Record<ReviewStatus, string> = {
   APPROVED: "معتمد",
   REJECTED: "مرفوض",
 };
-
-function decimalMoney(value: number) {
-  return (value / 100).toFixed(2);
-}
 
 const auditLabels: Record<string, string> = {
   DEMO_BASELINE_CREATED: "تهيئة بيانات العرض",
@@ -140,7 +137,7 @@ export function DemoShell() {
         <div className="demo-page-heading"><div><span>{t(formatFinancialTerm(currentSection.term, state.displayMode))}</span><h1>{t(organization.tradeName)}</h1><p>{t("أنت تستعرض دور: ")}{t(roleLabels[state.currentRole])}{t(" — جميع الأسماء والأرقام افتراضية.")}</p></div><div className="demo-heading-actions"><DemoNotifications key={organization.id} /><span><Activity /> {state.audit.filter(item => !item.organizationId || item.organizationId === organization.id).length}{t(" نشاط")}</span></div></div>
         <div className="demo-data-warning" role="note"><ShieldCheck /><p><strong>{t("بيئة محاكاة آمنة:")}</strong>{t(" استخدم بيانات العرض فقط. لا تُدخل معلومات مالية أو شخصية حقيقية.")}</p></div>
         {operation.status !== "idle" && <div className={`demo-operation is-${operation.status}`} role={operation.status === "error" ? "alert" : "status"} aria-live="polite"><span className="demo-operation-dot" /> <p>{t(operation.status === "loading" ? operation.message : operation.status === "error" ? operation.error : operation.message)}</p>{operation.status === "error" && operation.retryable && <button type="button" onClick={() => void retry()}><RefreshCcw />{t(" إعادة المحاولة")}</button>}<button type="button" aria-label={t("إغلاق الرسالة")} onClick={clearFeedback}><X /></button></div>}
-        <ScenarioGuide />
+        {state.currentSection !== "reports" && <ScenarioGuide key="scenario" />}
         {state.currentSection === "overview" && <Overview />}
         {state.currentSection === "company" && <CompanySetup key={organization.id} />}
         {state.currentSection === "office" && <OfficeCenter />}
@@ -148,7 +145,7 @@ export function DemoShell() {
         {state.currentSection === "reviews" && <ReviewCenter key={organization.id} />}
         {state.currentSection === "accounting" && <AccountingCore key={organization.id} />}
         {state.currentSection === "banking" && <BankWorkflow key={organization.id} />}
-        {state.currentSection === "reports" && <Reports key={organization.id} />}
+        {state.currentSection === "reports" && <FinancialReports />}
         {state.currentSection === "financial-close" && <FinancialCloseCenter />}
         {state.currentSection === "financial-twin" && <FinancialTwinWorkspace key={`${organization.id}-${state.importBatches.filter(item => item.organizationId === organization.id).length}`} />}
         {state.currentSection === "data-quality" && <DataQualityCenter />}
@@ -159,6 +156,7 @@ export function DemoShell() {
         {state.currentSection === "roi" && <CommercialValueCenter />}
         {state.currentSection === "plans" && <Plans />}
         {state.currentSection === "settings" && <SettingsHelp />}
+        {state.currentSection === "reports" && <ScenarioGuide key="scenario" />}
       </main>
       <footer className="demo-footer-mobile">{t("وضع تجريبي — لا توجد اتصالات بخدمات الإنتاج")}</footer>
     </div>
@@ -451,24 +449,6 @@ function BankWorkflow() {
     </Panel>
     <Panel title={t("بوابة المراجعة البشرية")} subtitle={t("لا يرحّل العرض أي اقتراح تلقائيًا")}><div className="demo-suggestion"><NotebookTabs /><div><strong>{t(drafts.length ? `${drafts.length} مسودة مرتبطة بكشف البنك` : "اربط حركة وأنشئ مسودة أولًا")}</strong><p>{t("افتح شاشة القيود لمراجعة طرفي القيد، ثم وافق على الترحيل التجريبي. التكرار محمي.")}</p></div><button className="demo-secondary" disabled={!drafts.length} onClick={() => void execute("navigate", () => service.navigate("accounting"))}>{t("فتح المراجعة البشرية")}</button></div></Panel>
   </div>;
-}
-
-function Reports() {
-  const t = useDemoText();
-  const { money } = useDemoFormats();
-  const { state } = useDemo();
-  const organization = state.organizations.find(item => item.id === state.currentOrganizationId)!;
-  const report = buildDemoReport(state, state.currentOrganizationId);
-  const [view, setView] = useState<"income" | "position" | "trial">("income");
-  const [downloaded, setDownloaded] = useState(false);
-  const download = () => {
-    const rows = [["Money Coder Demo Export"], ["Company", organization.tradeName], ["Currency", organization.currency], ["Revenue", decimalMoney(report.revenueMinor)], ["Expenses", decimalMoney(report.expenseMinor)], ["Profit", decimalMoney(report.profitMinor)], ["Assets", decimalMoney(report.assetsMinor)], ["Liabilities", decimalMoney(report.liabilitiesMinor)], ["Equity including current profit", decimalMoney(report.equityMinor)], ["Notice", "Synthetic demo data only"]];
-    const escapeCsv = (value: string) => `"${value.replaceAll('"', '""')}"`;
-    const blob = new Blob(["\uFEFF" + rows.map(row => row.map(escapeCsv).join(",")).join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob); const anchor = document.createElement("a"); anchor.href = url; anchor.download = "money-coder-demo-report.csv"; anchor.click(); URL.revokeObjectURL(url);
-    setDownloaded(true);
-  };
-  return <div className="demo-stack"><div className="demo-toolbar"><div className="demo-tabs" role="tablist" aria-label={t("التقارير المالية")}><button type="button" role="tab" aria-selected={view === "income"} className={view === "income" ? "is-active" : ""} onClick={() => setView("income")}>{t("قائمة الدخل")}</button><button type="button" role="tab" aria-selected={view === "position"} className={view === "position" ? "is-active" : ""} onClick={() => setView("position")}>{t("المركز المالي")}</button><button type="button" role="tab" aria-selected={view === "trial"} className={view === "trial" ? "is-active" : ""} onClick={() => setView("trial")}>{t("ميزان المراجعة")}</button></div><button type="button" className="demo-secondary" onClick={download}><ArrowDownToLine />{t(" تنزيل CSV تجريبي")}</button></div>{downloaded && <p className="demo-success" role="status"><CheckCircle2 />{t(" تم تجهيز ملف CSV بقيم عشرية وبيانات مصطنعة فقط.")}</p>}{view === "income" && <div className="demo-stack"><div className="demo-grid-3"><Kpi icon={<BarChart3/>} label={t("الإيرادات")} value={money(report.revenueMinor, organization.currency)} tone="teal"/><Kpi icon={<Banknote/>} label={t("المصروفات")} value={money(report.expenseMinor, organization.currency)} tone="blue"/><Kpi icon={<BadgeCheck/>} label={t("صافي الربح")} value={money(report.profitMinor, organization.currency)} tone="gold"/></div><Panel title={t("قائمة دخل مختصرة")} subtitle={t("من القيود المرحلة للشركة الحالية فقط")}><dl className="demo-report-list"><div><dt>{t("إيرادات النشاط")}</dt><dd>{t(money(report.revenueMinor, organization.currency))}</dd></div><div><dt>{t("تكلفة ومصروفات النشاط")}</dt><dd>({t(money(report.expenseMinor, organization.currency))})</dd></div><div className="total"><dt>{t("صافي الربح التجريبي")}</dt><dd>{t(money(report.profitMinor, organization.currency))}</dd></div></dl></Panel></div>}{view === "position" && <div className="demo-stack"><div className="demo-grid-3"><Kpi icon={<Building2/>} label={t("الأصول")} value={money(report.assetsMinor, organization.currency)} tone="teal"/><Kpi icon={<WalletCards/>} label={t("الالتزامات")} value={money(report.liabilitiesMinor, organization.currency)} tone="blue"/><Kpi icon={<ShieldCheck/>} label={t("حقوق الملكية + الربح")} value={money(report.equityMinor, organization.currency)} tone="gold"/></div><Panel title={t("معادلة المركز المالي")} subtitle={t("حقوق الملكية المعروضة تشمل نتيجة الفترة الحالية")}><dl className="demo-report-list"><div><dt>{t("إجمالي الأصول")}</dt><dd>{t(money(report.assetsMinor, organization.currency))}</dd></div><div><dt>{t("إجمالي الالتزامات")}</dt><dd>{t(money(report.liabilitiesMinor, organization.currency))}</dd></div><div><dt>{t("حقوق الملكية شاملة نتيجة الفترة")}</dt><dd>{t(money(report.equityMinor, organization.currency))}</dd></div><div className="total"><dt>{t("الالتزامات + حقوق الملكية")}</dt><dd>{t(money(report.liabilitiesMinor + report.equityMinor, organization.currency))}</dd></div></dl><p className={`demo-equation ${report.assetsMinor === report.liabilitiesMinor + report.equityMinor ? "is-balanced" : "is-unbalanced"}`}><BadgeCheck /> {t(report.assetsMinor === report.liabilitiesMinor + report.equityMinor ? "المعادلة متوازنة" : "المعادلة تحتاج مراجعة")}</p></Panel></div>}{view === "trial" && <TrialBalance report={report} currency={t(organization.currency)}/>}<p className="demo-footnote">{t("تقارير العرض مبنية فقط على القيود الاصطناعية المرحلة، وليست قوائم مالية معتمدة أو نصيحة مالية.")}</p></div>;
 }
 
 function Plans() {

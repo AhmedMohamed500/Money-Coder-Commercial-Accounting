@@ -21,6 +21,8 @@ const files = [
   "src/app/demo/page.tsx",
   "src/components/product/demo-shell.tsx",
   "src/components/product/demo-tab-keyboard.ts",
+  "src/components/product/financial-reports.tsx",
+  "src/components/product/financial-reports.css",
   "src/components/product/financial-intelligence.tsx",
 ];
 // Next type-checks the entire prepared source, including files outside its
