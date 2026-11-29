@@ -1,7 +1,7 @@
 import { getSessionUser } from "@/lib/auth";
-import { FinalLanding } from "@/components/landing/final/final-landing";
+import { PremiumLanding } from "@/components/landing/premium-v2/premium-landing";
 
 export async function LandingPage() {
   const signedIn = Boolean(await getSessionUser());
-  return <FinalLanding signedIn={signedIn} />;
+  return <PremiumLanding signedIn={signedIn} />;
 }
