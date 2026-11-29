@@ -10,6 +10,7 @@ const executablePath = [process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE, process.env.
 if (!executablePath) throw new Error("Set PLAYWRIGHT_CHROMIUM_EXECUTABLE to a Chromium executable.");
 
 const origin = new URL(process.env.CLIENT_DEMO_BASE_URL ?? "http://127.0.0.1:3185");
+const isolated = process.env.CLIENT_DEMO_STATIC_PREVIEW === "1";
 const output = process.env.CLIENT_DEMO_OUTPUT ?? path.join(process.cwd(), "artifacts", "premium-client-demo");
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath });
@@ -58,15 +59,34 @@ async function capture(page, name, element) {
 }
 
 try {
-  for (const width of [1440, 768, 390]) {
-    const desktop = width === 1440;
+  for (const width of [1440, 768, 390, 1920]) {
+    const desktop = width >= 1440;
+    const evidenceDesktop = width === 1440;
     const mobile = width === 390;
     const context = await contextAt(width, desktop ? 1000 : 900);
     const page = await context.newPage();
     if (width === 768) await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal((await page.goto(origin.href))?.status(), 200);
     await page.locator(".mc2-hero h1").waitFor();
+    const heroAnimation = await page.locator(".mc2-hero-dashboard").evaluate(node => getComputedStyle(node).animationName);
+    assert.equal(heroAnimation, width === 768 ? "none" : "mc2-enter");
     if (desktop || mobile) await capture(page, width + "-landing");
+    if (isolated) {
+      assert.equal(await page.locator('a[href^="/auth/"], a[href^="/dashboard"]').count(), 0);
+      assert.equal(await page.locator('meta[name="robots"]').getAttribute("content"), "noindex, nofollow");
+      const images = await page.locator(".mc2 img").all();
+      assert.equal(images.length, 7);
+      for (const image of images) {
+        await image.scrollIntoViewIfNeeded();
+        assert.ok(await image.evaluate(async element => {
+          await element.decode();
+          return element.naturalWidth > 0 && new URL(element.currentSrc).pathname.startsWith("/landing/");
+        }));
+      }
+    }
+    await page.locator("#mc2-report-trial").click();
+    await page.locator(".mc2-report-caption a[href='/demo#report-trial']").waitFor();
+    if (width === 768) assert.equal(await page.locator(".mc2-report-body").evaluate(node => getComputedStyle(node).animationName), "none");
     const launch = page.locator(".mc2-hero a[href='/demo#tour-overview']");
     await launch.click();
     let guide = await waitForStep(page, "overview", width);
@@ -81,13 +101,17 @@ try {
         await guide.getByRole("heading", { name: title, exact: true }).waitFor();
         assert.equal(await page.locator(".demo-app").getAttribute("dir"), direction);
       }
-      await capture(page, width + "-01-overview");
+      if (evidenceDesktop) await capture(page, width + "-01-overview");
     }
 
     for (const [index, step] of steps.slice(1).entries()) {
       await guide.locator("[data-tour-next]").click();
       guide = await waitForStep(page, step, width);
       if (step === "journal") {
+        if (mobile) {
+          await page.reload();
+          guide = await waitForStep(page, "journal", width);
+        }
         if (!desktop) {
           const bilingualTab = page.getByRole("tab", { name: "دفتر اليومية", exact: true });
           assert.equal(await bilingualTab.locator("[lang='en']").innerText(), "Journal");
@@ -120,7 +144,7 @@ try {
         assert.equal(await page.getByTestId("report-period").inputValue(), "org-nile-period-current");
       }
       if (step === "statements") {
-        if (desktop) await capture(page, width + "-05-income", page.locator(".frc"));
+        if (evidenceDesktop) await capture(page, width + "-05-income", page.locator(".frc"));
         await page.locator("#frc-tab-position").click();
         await page.locator(".frc[data-report='position']").waitFor();
         assert.equal(new URL(page.url()).hash, "#tour-statements");
@@ -157,17 +181,17 @@ try {
           await page.locator(".guardian-detail .evidence-grid article").first().waitFor();
         }
       }
-      if (desktop || (mobile && ["journal", "guardian"].includes(step)) || (width === 768 && step === "trial")) {
+      if (evidenceDesktop || (mobile && ["journal", "guardian"].includes(step)) || (width === 768 && step === "trial")) {
         const content = step === "guardian" ? page.locator(".guardian-detail") : page.locator(".frc");
         await capture(page, width + "-0" + (index + 2) + "-" + step, content);
-        if (step === "guardian" && desktop) await capture(page, width + "-06-guardian-guide", guide);
+        if (step === "guardian" && evidenceDesktop) await capture(page, width + "-06-guardian-guide", guide);
       }
     }
     await guide.locator("[data-tour-next]").click();
     await page.locator("#reports .mc2-report-tabs").waitFor();
     assert.equal(new URL(page.url()).hash, "#reports");
 
-    if (desktop) {
+    if (evidenceDesktop) {
       const entries = new Map();
       for (const [id, destinations] of Object.entries(showcaseTargets)) {
         await page.locator("#mc2-report-" + id).click();
@@ -180,6 +204,12 @@ try {
       for (const [view, href] of entries) {
         await reportPage.goto(new URL(href, origin).href);
         await reportPage.locator(".frc[data-report='" + view + "']").waitFor();
+      }
+      await reportPage.reload();
+      await reportPage.locator(".frc[data-report='kpi']").waitFor();
+      if (isolated) {
+        await reportPage.locator(".demo-sidebar").getByRole("button", { name: /مركز المستندات|Document Center/ }).click();
+        assert.equal(await reportPage.locator('input[type="file"]').count(), 0);
       }
       await reportPage.close();
       await page.locator("#mc2-report-journal").click();

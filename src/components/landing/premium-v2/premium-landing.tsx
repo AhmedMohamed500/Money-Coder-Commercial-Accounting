@@ -1,7 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { BadgeCheck, Building2, ChartNoAxesCombined, ChevronDown, ClipboardCheck, FolderLock, Landmark, LayoutGrid, ShieldCheck, UserRoundCheck, UsersRound } from "lucide-react";
-import { demoTourHref } from "@/components/product/demo-entrypoints";
+import { demoReportHref, demoTourHref } from "@/components/product/demo-entrypoints";
 import { Brand, GuardianShowcase, Industries, LandingMotion, Navigation, OfficePreview, Workflow } from "./interactive";
 import { HeroDashboard, ReportingShowcase } from "./reporting";
 import "./premium-landing.css";
@@ -47,7 +47,9 @@ const companyItems = [
   { icon: Landmark, name: "الحسابات البنكية", meta: "بيانات الحساب التعريفية" },
 ] as const;
 
-function Audience({ signedIn }: { signedIn: boolean }) {
+type LandingAccess = { signedIn: boolean; preview?: boolean };
+
+function Audience({ signedIn, preview }: LandingAccess) {
   const workspace = signedIn ? "/dashboard" : "/auth/register";
   return <section id="audience" className="mc2-section mc2-audience" aria-labelledby="mc2-audience-title">
     <div className="mc2-shell">
@@ -59,7 +61,9 @@ function Audience({ signedIn }: { signedIn: boolean }) {
             <span className="mc2-kicker"><Building2 /> الشركات</span><h3>ملف شركتك وفريقك في مكان واحد.</h3>
             <p>اجمع إعدادات الشركة وبيانات الحسابات البنكية، وحدّد دور كل عضو. استكشف القوائم ومؤشرات الأداء في العرض التجريبي.</p>
             <ul className="mc2-company-list">{companyItems.map(({ icon: Icon, name, meta }) => <li key={name}><Icon /><span><strong>{name}</strong><small>{meta}</small></span></li>)}</ul>
-            <Link className="mc2-text-link" href={workspace}>{signedIn ? "افتح مساحة العمل" : "ابدأ إعداد شركة"}</Link>
+            {preview
+              ? <Link className="mc2-text-link" href={demoReportHref("income")} prefetch={false}>استكشف تقارير الشركة في العرض</Link>
+              : <Link className="mc2-text-link" href={workspace}>{signedIn ? "افتح مساحة العمل" : "ابدأ إعداد شركة"}</Link>}
           </div>
         </article>
         <article id="offices" className="mc2-audience-card">
@@ -68,7 +72,9 @@ function Audience({ signedIn }: { signedIn: boolean }) {
             <span className="mc2-kicker"><Landmark /> مكاتب المحاسبة</span><h3>أدر عدة شركات بتفويض واضح.</h3>
             <p>توافق الشركة على تفويض المكتب، ثم يعيّن المكتب الموظفين ضمن نطاقه. يمكن معاينة مسار المراجعة باستخدام بيانات العرض.</p>
             <OfficePreview />
-            <Link className="mc2-text-link" href={workspace}>{signedIn ? "افتح مساحة العمل" : "ابدأ إعداد مكتب محاسبة"}</Link>
+            {preview
+              ? <Link className="mc2-text-link" href={demoTourHref("guardian")} prefetch={false}>استكشف مراجعة الأدلة في العرض</Link>
+              : <Link className="mc2-text-link" href={workspace}>{signedIn ? "افتح مساحة العمل" : "ابدأ إعداد مكتب محاسبة"}</Link>}
           </div>
         </article>
       </div>
@@ -102,50 +108,57 @@ const faq = [
   ["هل أحتاج حسابًا لتجربة المنتج؟", "يمكنك فتح العرض التفاعلي من هذه الصفحة. إنشاء حساب منفصل متاح إذا أردت استخدام مساحات العمل."],
 ] as const;
 
-function Resources({ signedIn }: { signedIn: boolean }) {
+function Resources({ signedIn, preview }: LandingAccess) {
   return <section id="resources" className="mc2-section mc2-resources" aria-labelledby="mc2-resources-title">
     <div className="mc2-shell mc2-resources-grid" data-reveal>
       <div className="mc2-heading"><span className="mc2-kicker">الموارد</span><h2 id="mc2-resources-title">أسئلة قبل البدء.</h2>
         <p>تعرّف على الوظائف المتاحة وكيف يعمل التعاون بين الشركة ومكتب المحاسبة.</p>
-        {!signedIn && <Link className="mc2-text-link" href="/auth/forgot-password" prefetch={false}>استعادة كلمة المرور</Link>}
+        {!signedIn && !preview && <Link className="mc2-text-link" href="/auth/forgot-password" prefetch={false}>استعادة كلمة المرور</Link>}
       </div>
-      <div className="mc2-faq">{faq.map(([question, answer]) => <details key={question}><summary>{question}<ChevronDown aria-hidden="true" /></summary><p>{answer}</p></details>)}</div>
+      <div className="mc2-faq">{faq.map(([question, answer], index) => <details key={question}><summary>{question}<ChevronDown aria-hidden="true" /></summary>
+        <p>{preview && index === faq.length - 1 ? "تفتح الجولة والتقارير من رابط المعاينة المخصص لك، وتستخدم بيانات افتراضية فقط." : answer}</p></details>)}</div>
     </div>
   </section>;
 }
 
-function Conversion({ signedIn }: { signedIn: boolean }) {
+function Conversion({ signedIn, preview }: LandingAccess) {
   return <section id="request-demo" className="mc2-conversion" aria-labelledby="mc2-conversion-title">
     <div className="mc2-shell mc2-conversion-inner" data-reveal>
       <div><span className="mc2-kicker"><BadgeCheck /> تجربة المنتج</span><h2 id="mc2-conversion-title">ابدأ بتنظيم أعمالك المالية بصورة أوضح.</h2>
-        <p>اتبع جولة من خمس دقائق عبر القيود والتقارير والرقابة ببيانات افتراضية، أو ابدأ إعداد مساحة العمل.</p></div>
+        <p>{preview ? "اتبع جولة من خمس دقائق عبر القيود والتقارير والرقابة ببيانات افتراضية." : "اتبع جولة من خمس دقائق عبر القيود والتقارير والرقابة ببيانات افتراضية، أو ابدأ إعداد مساحة العمل."}</p></div>
       <div className="mc2-conversion-actions">
         <Link className="mc2-btn mc2-btn-gold" href={demoTourHref()} prefetch={false}>افتح العرض التفاعلي</Link>
-        <Link className="mc2-btn mc2-btn-outline" href={signedIn ? "/dashboard" : "/auth/register"}>{signedIn ? "افتح مساحة العمل" : "إنشاء حساب"}</Link>
+        {preview ? <a className="mc2-btn mc2-btn-outline" href="#reports">استكشف معرض التقارير</a>
+          : <Link className="mc2-btn mc2-btn-outline" href={signedIn ? "/dashboard" : "/auth/register"}>{signedIn ? "افتح مساحة العمل" : "إنشاء حساب"}</Link>}
         <p>العروض المجدولة تحتاج قناة تواصل معتمدة. العرض التفاعلي متاح الآن.</p>
       </div>
     </div>
   </section>;
 }
 
-function Footer({ signedIn }: { signedIn: boolean }) {
+function Footer({ signedIn, preview }: LandingAccess) {
   return <footer className="mc2-footer">
     <div className="mc2-shell">
       <div className="mc2-footer-grid">
         <div><Brand /><p>مساحات عمل للشركات ومكاتب المحاسبة.</p></div>
         <nav aria-label="روابط المنتج"><strong>المنتج</strong><a href="#reports">التقارير</a><a href="#guardian">Guardian</a><a href="#audience">الشركات والمكاتب</a></nav>
         <nav aria-label="روابط الموارد"><strong>الموارد</strong><a href="#workflow">دورة العمل</a><a href="#resources">الأسئلة الشائعة</a><a href="#security">الصلاحيات والتفويضات</a></nav>
-        <nav aria-label="روابط الحساب"><strong>الحساب</strong><Link href={signedIn ? "/dashboard" : "/auth/login"}>{signedIn ? "مساحة العمل" : "تسجيل الدخول"}</Link><Link href="/demo" prefetch={false}>العرض التفاعلي</Link></nav>
+        <nav aria-label={preview ? "روابط العرض" : "روابط الحساب"}><strong>{preview ? "المعاينة" : "الحساب"}</strong>
+          {preview ? <Link href={demoTourHref()} prefetch={false}>الجولة الموجّهة</Link>
+            : <Link href={signedIn ? "/dashboard" : "/auth/login"}>{signedIn ? "مساحة العمل" : "تسجيل الدخول"}</Link>}
+          <Link href="/demo" prefetch={false}>العرض التفاعلي</Link>
+        </nav>
       </div>
       <div className="mc2-footer-end">© 2026 Money Coder</div>
     </div>
   </footer>;
 }
 
-export function PremiumLanding({ signedIn }: { signedIn: boolean }) {
+export function PremiumLanding({ signedIn, preview = false }: LandingAccess) {
+  const account = preview ? undefined : { href: signedIn ? "/dashboard" : "/auth/login", label: signedIn ? "مساحة العمل" : "تسجيل الدخول" };
   return <div className="mc2" dir="rtl">
     <a className="mc2-skip" href="#main-content">تجاوز إلى المحتوى</a>
-    <Navigation signedIn={signedIn} />
+    <Navigation account={account} />
     <LandingMotion />
     <main id="main-content" tabIndex={-1}>
       <Hero />
@@ -153,12 +166,12 @@ export function PremiumLanding({ signedIn }: { signedIn: boolean }) {
       <ReportingShowcase />
       <Workflow />
       <GuardianShowcase />
-      <Audience signedIn={signedIn} />
+      <Audience signedIn={signedIn} preview={preview} />
       <Industries />
       <ValueAndTrust />
-      <Resources signedIn={signedIn} />
-      <Conversion signedIn={signedIn} />
+      <Resources signedIn={signedIn} preview={preview} />
+      <Conversion signedIn={signedIn} preview={preview} />
     </main>
-    <Footer signedIn={signedIn} />
+    <Footer signedIn={signedIn} preview={preview} />
   </div>;
 }

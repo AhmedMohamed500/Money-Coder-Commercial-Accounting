@@ -6,13 +6,15 @@ const forbidden = [
   "N8N_WEBHOOK_URL", "N8N_WEBHOOK_SECRET",
   "PRIVATE_STORAGE_BUCKET", "PRIVATE_STORAGE_ACCESS",
   "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET",
+  "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "AI_GATEWAY_API_KEY",
 ];
 
 if (process.env.DEMO_ONLY_DEPLOYMENT !== "1") {
   throw new Error("Demo build refused: set DEMO_ONLY_DEPLOYMENT=1 in the separate demo project.");
 }
 
-const present = forbidden.filter(name => typeof process.env[name] === "string" && process.env[name].trim() !== "");
+const present = forbidden.flatMap(name => [name, "NEXT_PUBLIC_" + name])
+  .filter(name => typeof process.env[name] === "string" && process.env[name].trim() !== "");
 if (present.length) {
   throw new Error(`Demo build refused: production-capable environment variables are present (${present.join(", ")}). Remove them from the demo project.`);
 }

@@ -13,9 +13,10 @@
       "headers": { "x-content-type-options": "nosniff", "x-frame-options": "DENY", "x-robots-tag": "noindex, nofollow" },
       "continue": true
     },
-    { "src": "^/$", "status": 307, "headers": { "location": "/demo", "cache-control": "no-store" } },
+    { "src": "^/$", "methods": ["GET", "HEAD"], "dest": "/index.html" },
     { "src": "^/demo/?$", "methods": ["GET", "HEAD"], "dest": "/demo.html" },
     { "src": "^/demo/__next\\.demo\\.__PAGE__\\.txt$", "methods": ["GET", "HEAD"], "dest": "/demo/__next.demo/__PAGE__.txt" },
+    { "src": "^/.*$", "methods": ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"], "status": 404, "dest": "/404.html", "headers": { "cache-control": "no-store" } },
     { "handle": "filesystem" },
     { "src": "^/.*$", "status": 404, "dest": "/404.html", "headers": { "cache-control": "no-store" } }
   ]

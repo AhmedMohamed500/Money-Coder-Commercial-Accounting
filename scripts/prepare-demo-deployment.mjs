@@ -1,6 +1,7 @@
 import { cp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { previewImages } from "./demo-preview-assets.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const target = path.join(root, ".demo-deploy");
@@ -13,12 +14,18 @@ const files = [
   "tsconfig.json",
   "tsconfig.demo.json",
   "src/app/globals.css",
-  "src/app/layout.demo.tsx",
+  "src/app/layout.tsx",
   "src/app/demo/demo.css",
   "src/app/demo/isolation.demo.css",
   "src/app/demo/layout.demo.tsx",
   "src/app/demo/page.demo.tsx",
   "src/app/demo/page.tsx",
+  "src/components/landing/final/showcase-tabs.tsx",
+  "src/components/landing/premium-v2/interactive.tsx",
+  "src/components/landing/premium-v2/premium-landing.css",
+  "src/components/landing/premium-v2/premium-landing.tsx",
+  "src/components/landing/premium-v2/report-data.ts",
+  "src/components/landing/premium-v2/reporting.tsx",
   "src/components/product/demo-shell.tsx",
   "src/components/product/demo-entrypoints.ts",
   "src/components/product/client-demo-journey.tsx",
@@ -52,6 +59,10 @@ for (const file of files) {
 }
 for (const directory of directories) await cp(path.join(root, directory), path.join(target, directory), { recursive: true });
 for (const script of demoScripts) await cp(path.join(root, "scripts", script), path.join(target, "scripts", script));
+await cp(path.join(root, "src/components/landing/premium-v2/preview-layout.tsx"), path.join(target, "src/app/layout.demo.tsx"));
+await cp(path.join(root, "src/components/landing/premium-v2/preview-page.tsx"), path.join(target, "src/app/page.demo.tsx"));
+await mkdir(path.join(target, "public", "landing"), { recursive: true });
+for (const image of previewImages) await cp(path.join(root, "public", image.slice(1)), path.join(target, "public", image.slice(1)));
 await cp(path.join(root, "next.demo-export.config.ts"), path.join(target, "next.config.ts"));
 
 const manifest = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));

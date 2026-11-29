@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { previewImages } from "./demo-preview-assets.mjs";
 
 const input = process.argv[2];
 if (!input) throw new Error("Pass the isolated .vercel/output directory");
@@ -21,8 +22,8 @@ const functions = entries.find(entry => entry.name === "functions");
 if (functions) assert.deepEqual(await readdir(path.join(root, "functions")), [], "Static preview must contain no runtime functions");
 
 const staticFiles = new Map();
-const allowed = /^\/(?:(?:demo|404|_not-found)(?:\.[a-zA-Z0-9_-]+)*|(?:_next\/static\/|demo\/|_not-found\/)[a-zA-Z0-9_./%-]+)\.(?:css|html|js|json|rsc|txt|woff2?)$/;
-const forbidden = /(?:__MONEY_CODER_DEMO_BUILD_BLOCKED__|PrismaClient|(?:node_modules|src)[/\\](?:nodemailer|@aws-sdk|@prisma[/\\]client|lib[/\\](?:storage|auth|db))|mock-guardian-server|-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|(?:postgres(?:ql)?):\/\/[^\s"'<>/@]+:[^\s"'<>/@]+@)/i;
+const allowed = /^\/(?:(?:index|demo|404|_not-found)(?:\.[a-zA-Z0-9_-]+)*|(?:_next\/static\/|demo\/|_not-found\/|__next[._])[a-zA-Z0-9_./%-]+)\.(?:css|html|js|json|rsc|txt|woff2?)$/;
+const forbidden = /(?:__MONEY_CODER_DEMO_BUILD_BLOCKED__|PrismaClient|(?:node_modules|src)[/\\](?:nodemailer|@aws-sdk|@prisma[/\\]client|lib[/\\](?:storage|auth|db))|mock-guardian-server|-----BEGIN (?:[A-Z]+ )?PRIVATE KEY-----|(?:postgres(?:ql)?):\/\/[^\s"'<>/@]+:[^\s"'<>/@]+@|AKIA[0-9A-Z]{16}|sk_(?:live|test)_[A-Za-z0-9]{16,}|\/(?:auth\/(?:login|register|forgot-password|reset-password)|api\/(?:auth|organizations|health|private-storage))(?:[/"'?]|$))/i;
 
 async function inventory(directory) {
   for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -33,23 +34,34 @@ async function inventory(directory) {
       continue;
     }
     const url = "/" + path.relative(staticRoot, file).split(path.sep).join("/");
-    assert.ok(allowed.test(url), "Unexpected path " + url);
+    const isImage = previewImages.includes(url);
+    assert.ok(allowed.test(url) || isImage, "Unexpected path " + url);
     const bytes = await readFile(file);
-    assert.ok(!forbidden.test(bytes.toString("utf8")), "Forbidden contents in " + url);
+    if (isImage) {
+      const source = await readFile(new URL("../public" + url, import.meta.url));
+      assert.deepEqual(bytes, source, "Unexpected image contents in " + url);
+    } else if (!/\.woff2?$/.test(url)) {
+      assert.ok(!forbidden.test(bytes.toString("utf8")), "Forbidden contents in " + url);
+    }
     staticFiles.set(url, bytes);
   }
 }
 
 await inventory(staticRoot);
-assert.ok(staticFiles.has("/demo.html") && staticFiles.has("/404.html"));
-const hash = createHash("sha256");
-for (const [name, content] of [...staticFiles.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-  hash.update(name + "\0").update(createHash("sha256").update(content).digest());
+for (const required of ["/index.html", "/demo.html", "/404.html", "/index.txt", "/demo.txt", ...previewImages]) {
+  assert.ok(staticFiles.has(required), "Missing " + required);
 }
+const hash = createHash("sha256");
+const files = [...staticFiles.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([name, content]) => {
+  const digest = createHash("sha256").update(content).digest();
+  hash.update(name + "\0").update(digest);
+  return { path: name, bytes: content.length, sha256: digest.toString("hex") };
+});
 
 // Exercise the actual routing config and built assets on loopback. This test
 // host implements the static subset used by the preview, with no Next runtime.
-const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".txt": "text/plain; charset=utf-8", ".json": "application/json" };
+const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8", ".json": "application/json", ".woff2": "font/woff2", ".woff": "font/woff", ".webp": "image/webp", ".png": "image/png" };
 function serve(request, response) {
   const pathname = new URL(request.url, "http://127.0.0.1").pathname;
   const method = request.method;
@@ -82,14 +94,20 @@ const server = createServer(serve);
 await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 const url = "http://127.0.0.1:" + server.address().port;
 try {
-  const redirect = await fetch(url, { redirect: "manual" });
-  assert.equal(redirect.status, 307);
-  assert.equal(redirect.headers.get("location"), "/demo");
-  const demo = await fetch(url + "/demo");
-  assert.equal(demo.status, 200);
-  assert.match(demo.headers.get("x-robots-tag") ?? "", /noindex/);
-  assert.ok((await demo.text()).includes("Money Coder"));
-  const blocked = ["/api", "/api/health", "/api/auth/login", "/api/v1/organizations/example/financial-imports", "/dashboard", "/auth/login", "/office/example", "/company/example", "/scripts/start-guardian-contract-mock.ts", "/.env"];
+  for (const [route, expected] of [["/", "mc2-hero"], ["/demo", "demo-app"], ["/demo/", "demo-app"]]) {
+    const response = await fetch(url + route, { redirect: "manual" });
+    assert.equal(response.status, 200, route);
+    assert.match(response.headers.get("x-robots-tag") ?? "", /noindex/);
+    assert.match(response.headers.get("x-content-type-options") ?? "", /^nosniff$/);
+    assert.ok((await response.text()).includes(expected), route + " content");
+  }
+  for (const route of ["/", "/demo", ...previewImages]) {
+    assert.equal((await fetch(url + route, { method: "HEAD" })).status, 200, route);
+  }
+  const blocked = ["/api", "/api/health", "/api/auth/login", "/api/auth/register", "/api/private-storage/uploads",
+    "/api/organizations/example/documents/uploads", "/api/v1/organizations/example/financial-imports", "/dashboard",
+    "/auth/login", "/auth/register", "/auth/forgot-password", "/office/example", "/company/example", "/scripts/start-guardian-contract-mock.ts",
+    "/.env", "/.vercel/project.json", "/node_modules/@prisma/client/package.json", "/_next/image"];
   for (const name of blocked) {
     for (const method of ["GET", "POST"]) {
       const response = await fetch(url + name, { method, redirect: "manual" });
@@ -98,11 +116,31 @@ try {
       await response.arrayBuffer();
     }
   }
-  console.log(JSON.stringify({ buildOutputVersion: config.version, functions: 0, staticFiles: staticFiles.size, sha256: hash.digest("hex"), routingSha256: createHash("sha256").update(configBytes).digest("hex"), blockedRequests: blocked.length * 2 }));
-  const e2e = fileURLToPath(new URL("./test-demo-e2e.mjs", import.meta.url));
-  const child = spawn(process.execPath, [e2e], { stdio: "inherit", env: { ...process.env, DEMO_E2E_BASE_URL: url } });
-  const result = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });
-  assert.equal(result, 0, "The standalone static artifact failed its browser acceptance suite");
+  for (const route of ["/", "/demo", ...previewImages]) {
+    const response = await fetch(url + route, { method: "POST" });
+    assert.equal(response.status, 404, "POST " + route);
+    await response.arrayBuffer();
+  }
+  const report = { buildOutputVersion: config.version, functions: 0, staticFiles: staticFiles.size,
+    sha256: hash.digest("hex"), routingSha256: createHash("sha256").update(configBytes).digest("hex"),
+    blockedRequests: blocked.length * 2 + previewImages.length + 2 };
+  console.log(JSON.stringify(report));
+  if (process.env.PREVIEW_INVENTORY_JSON) {
+    await mkdir(path.dirname(process.env.PREVIEW_INVENTORY_JSON), { recursive: true });
+    await writeFile(process.env.PREVIEW_INVENTORY_JSON, JSON.stringify({ ...report, routes: config.routes, files }, null, 2) + "\n");
+  }
+  const scripts = [
+    ["test-demo-e2e.mjs", { DEMO_E2E_BASE_URL: url }],
+    ["test-client-demo-journey.mjs", { CLIENT_DEMO_BASE_URL: url, CLIENT_DEMO_STATIC_PREVIEW: "1" }],
+    ["test-financial-reports.mjs", { DEMO_E2E_BASE_URL: url }],
+  ];
+  const results = await Promise.all(scripts.map(async ([name, env]) => {
+    const script = fileURLToPath(new URL("./" + name, import.meta.url));
+    const child = spawn(process.execPath, [script], { stdio: "inherit", env: { ...process.env, ...env } });
+    const code = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });
+    return { name, code };
+  }));
+  for (const { name, code } of results) assert.equal(code, 0, name + " failed against the static artifact");
 } finally {
   await new Promise(resolve => server.close(resolve));
 }

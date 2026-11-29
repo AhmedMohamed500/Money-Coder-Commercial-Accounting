@@ -5,6 +5,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   output: "export",
   pageExtensions: ["demo.tsx", "demo.ts"],
+  images: { unoptimized: true },
   typescript: { tsconfigPath: "tsconfig.demo.json" },
   poweredByHeader: false,
 };

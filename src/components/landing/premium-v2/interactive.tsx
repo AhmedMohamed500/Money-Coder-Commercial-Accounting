@@ -19,13 +19,13 @@ export function Brand() {
   </Link>;
 }
 
-export function Navigation({ signedIn }: { signedIn: boolean }) {
+export function Navigation({ account }: { account?: { href: string; label: string } }) {
   const [current, setCurrent] = useState<string>("top");
   const [scrolled, setScrolled] = useState(false);
   const menu = useRef<HTMLDetailsElement>(null);
   const closeMenu = () => menu.current?.removeAttribute("open");
-  const accountHref = signedIn ? "/dashboard" : "/auth/login";
-  const accountLabel = signedIn ? "مساحة العمل" : "تسجيل الدخول";
+  const accountHref = account?.href ?? demoTourHref();
+  const accountLabel = account?.label ?? "جولة العرض";
 
   useEffect(() => {
     const ids = new Set<string>(sections.map(([id]) => id));
