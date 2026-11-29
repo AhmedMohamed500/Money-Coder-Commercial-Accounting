@@ -7,6 +7,7 @@ import { createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
+import { resolvePostgresBinaries } from "local-postgres/core";
 import { start } from "local-postgres/tmp";
 import { chromium } from "playwright-core";
 
@@ -60,7 +61,7 @@ function smtpFixture(socket) {
       remaining = remaining.slice(index + 2);
       if (body !== null) {
         if (line === ".") { mail.push({ recipient, message: body }); body = null; reply("250 queued locally"); }
-        else body += line + "\r\n";
+        else body += (line.startsWith("..") ? line.slice(1) : line) + "\r\n";
       } else if (/^(EHLO|HELO) /i.test(line)) reply("250-localhost\r\n250 AUTH PLAIN");
       else if (/^AUTH PLAIN /i.test(line)) {
         authenticated = Buffer.from(line.slice(11), "base64").toString() === "\0" + smtpUser + "\0" + smtpPassword;
@@ -133,6 +134,15 @@ async function register(page, app, email, type, name) {
   await fill(page, { displayName: name, legalName: name, email, password: originalPassword });
   await page.locator('select[name="organizationType"]').selectOption(type);
   await submit(page, "إنشاء الحساب", "/api/auth/register", "POST", 202);
+  if (type === "COMMERCIAL_COMPANY") {
+    const initialLink = localEmailLink(email, "/api/auth/verify", app);
+    await page.goto(app.base + "/auth/resend-verification");
+    await fill(page, { email });
+    await submit(page, "إرسال رابط تأكيد جديد", "/api/auth/resend-verification", "POST", 200);
+    assert.notEqual(localEmailLink(email, "/api/auth/verify", app), initialLink);
+    const invalid = await page.request.get(initialLink, { maxRedirects: 0 });
+    assert.equal(invalid.headers().location, "/auth/verified?status=invalid");
+  }
   await page.goto(localEmailLink(email, "/api/auth/verify", app));
   await page.getByRole("heading", { name: "تم تأكيد البريد" }).waitFor();
 }
@@ -209,7 +219,7 @@ try {
   const companyId = new URL(company.url()).pathname.split("/").at(-1);
   await companyOnboarding(company, companyId);
   assert.equal((await database.organization.findUniqueOrThrow({ where: { id: companyId } })).onboardingStatus, "COMPLETE");
-  console.log("PASS: SMTP signup, owner login, six onboarding steps, bank profile and fail-closed uploads");
+  console.log("PASS: SMTP signup and resend, owner login, six onboarding steps, bank profile and fail-closed uploads");
 
   await register(office, app, officeEmail, "ACCOUNTING_OFFICE", "Synthetic office");
   await office.goto(app.base + "/auth/login");
@@ -287,8 +297,13 @@ try {
   servers.length = 0;
   await database.$disconnect();
   database = undefined;
-  await source.stop({ force: true, keep: true });
-  assert.ok(!(await exists(path.join(source.dataDir, "data", "postmaster.pid"))), "Backup requires a stopped fixture cluster");
+  const sourceData = path.join(source.dataDir, "data");
+  const binaries = await resolvePostgresBinaries(postgres);
+  const pgCtl = path.join(path.dirname(binaries.postgres), process.platform === "win32" ? "pg_ctl.exe" : "pg_ctl");
+  const stopped = spawnSync(pgCtl, ["stop", "-D", sourceData, "-m", "fast", "-w", "-t", "20"], { env: hostEnvironment, stdio: "inherit", timeout: 25_000, windowsHide: true });
+  if (stopped.error) throw stopped.error;
+  assert.equal(stopped.status, 0, "Backup requires a clean fixture cluster shutdown");
+  assert.ok(!(await exists(path.join(sourceData, "postmaster.pid"))), "Backup requires a stopped fixture cluster");
   const backup = path.join(fixture, "backup");
   const restoredPath = path.join(fixture, "restore");
   await cp(source.dataDir, backup, { recursive: true });

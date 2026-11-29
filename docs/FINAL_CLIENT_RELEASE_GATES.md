@@ -2,7 +2,7 @@
 
 ## Reproduce local UAT
 
-Run from a clean checkout with no `.env*` credentials or `.vercel` link. Use Node, Edge/Chromium and a local PostgreSQL 17 binary cache. Set `TEMP` and `TMP` to the workspace's test disk when the Windows system drive has limited capacity. `EDGE_PATH` and `CLIENT_STAGING_PG_CACHE` are optional local overrides.
+Run from a clean checkout with no `.env*` credentials or `.vercel` link. Use Node, Edge/Chromium and a PostgreSQL 17 binary distribution with `pg_ctl`. Set `TEMP` and `TMP` to the workspace's test disk when the Windows system drive has limited capacity. `EDGE_PATH` and `CLIENT_STAGING_PG_CACHE` are optional local overrides.
 
 ```powershell
 npm ci
@@ -15,7 +15,7 @@ npm run build -- --webpack
 npm run test:staging
 ```
 
-The browser test starts two production-mode app processes, an authenticated synthetic loopback SMTP receiver and a disposable PostgreSQL cluster with the existing schema and proposed rate-limit table. It uses fake accounts only and checks company onboarding, office onboarding, invitation and delegation, restricted banking visibility, fail-closed uploads, password recovery and the shared rate limit. It verifies protected readiness and then restores a cold copy of the fixture database into a separate cluster and verifies the recovered account. The copy is a local physical backup drill using the same PostgreSQL major version. Service-native backup retention, object restore, and target RPO/RTO require staging evidence. See [operational procedures](./CLIENT_DELIVERY_OPERATIONS.md).
+The browser test starts two production-mode app processes, an authenticated synthetic loopback SMTP receiver and a disposable PostgreSQL cluster with the existing schema and proposed rate-limit table. It uses fake accounts only and checks confirmation and resend, company and office onboarding, invitation and delegation, restricted banking visibility, fail-closed uploads, password recovery and the shared rate limit. It verifies protected readiness, shuts down the fixture with `pg_ctl`, restores a cold copy into a separate cluster and verifies the recovered account. The copy is a local physical backup drill using the same PostgreSQL major version. Service-native backup retention, object restore, and target RPO/RTO require staging evidence. See [operational procedures](./CLIENT_DELIVERY_OPERATIONS.md).
 
 Use the separate [Guardian package procedure](./DEMO_DEPLOYMENT.md) for the offline Vercel artifact. No public service or customer payload is needed for local verification.
 

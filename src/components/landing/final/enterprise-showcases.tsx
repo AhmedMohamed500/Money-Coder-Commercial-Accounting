@@ -152,21 +152,37 @@ const journeySteps = [
 export function DocumentJourney() {
   const [active, setActive] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const manualSelection = useRef(false);
   const step = journeySteps[active];
 
   useEffect(() => {
     const root = listRef.current;
     if (!root || !("IntersectionObserver" in window)) return;
+    const followScroll = () => { manualSelection.current = false; };
+    const followScrollKey = (event: KeyboardEvent) => {
+      if (["ArrowDown", "ArrowUp", "PageDown", "PageUp", "Home", "End", " "].includes(event.key)) followScroll();
+    };
     const observer = new IntersectionObserver(entries => {
+      if (manualSelection.current) return;
       const visible = entries.filter(entry => entry.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
       if (visible) setActive(Number((visible.target as HTMLElement).dataset.journeyStep));
     }, { rootMargin: "-28% 0px -52% 0px", threshold: [0.2, 0.55, 0.8] });
     root.querySelectorAll<HTMLElement>("[data-journey-step]").forEach(element => observer.observe(element));
-    return () => observer.disconnect();
+    window.addEventListener("wheel", followScroll, { passive: true });
+    window.addEventListener("touchmove", followScroll, { passive: true });
+    window.addEventListener("keydown", followScrollKey, true);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("wheel", followScroll);
+      window.removeEventListener("touchmove", followScroll);
+      window.removeEventListener("keydown", followScrollKey, true);
+    };
   }, []);
 
   const select = (index: number, focus = false) => {
     const next = (index + journeySteps.length) % journeySteps.length;
+    // Observer updates during programmatic scrolling must not override the selected step.
+    manualSelection.current = true;
     setActive(next);
     const button = listRef.current?.querySelector<HTMLButtonElement>(`[data-journey-step="${next}"]`);
     if (focus) button?.focus();

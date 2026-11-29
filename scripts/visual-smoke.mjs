@@ -55,6 +55,7 @@ try {
       scrollWidth: document.documentElement.scrollWidth,
       dir: document.documentElement.dir,
       ctas: [...document.querySelectorAll("a.mcf-button")].map(element => ({ text: element.textContent?.trim(), href: element.getAttribute("href") })),
+      deadAnchors: [...document.querySelectorAll('a[href^="#"]')].map(link => link.hash).filter(hash => !hash || !document.getElementById(hash.slice(1))),
       readinessLabels: [...document.querySelectorAll(".mcf-feature-rail small, .mce-step-copy em")].map(element => element.textContent?.trim()),
       approvedBlocks: {
         financialTwin: Boolean(document.querySelector("#financial-twin .mce-dashboard-frame")),
@@ -72,6 +73,7 @@ try {
     if (metrics.scrollWidth > metrics.viewport) throw new Error(`${viewport.name} has horizontal overflow: ${metrics.scrollWidth}px > ${metrics.viewport}px`);
     if (metrics.dir !== "rtl") throw new Error(`${viewport.name} is not rendered in RTL mode`);
     if (metrics.ctas.some(cta => !cta.text || !cta.href)) throw new Error(`${viewport.name} has a blank or unlinked CTA`);
+    if (metrics.deadAnchors.length) throw new Error(`${viewport.name} has unresolved anchor links: ${metrics.deadAnchors.join(", ")}`);
     if (!["ضمن مساحة العمل", "عرض تجريبي", "بانتظار اعتماد التخزين"].every(label => metrics.readinessLabels.includes(label))) throw new Error(`${viewport.name} does not distinguish workspaces, synthetic demos and the storage gate`);
     if (Object.values(metrics.approvedBlocks).some(value => !value)) throw new Error(`${viewport.name} is missing an approved design block`);
     if (browserErrors.length) throw new Error(`${viewport.name} browser errors: ${browserErrors.join(" | ")}`);
@@ -92,6 +94,11 @@ try {
   const interactionPage = await browser.newPage({ viewport: { width: 390, height: 844 } });
   await interactionPage.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   await interactionPage.locator(".mcf-hero").waitFor({ state: "visible" });
+  const destinationPaths = await interactionPage.locator('a[href^="/"]').evaluateAll(links => [...new Set(links.map(link => link.pathname))].sort());
+  for (const destination of destinationPaths) {
+    const response = await interactionPage.request.get(new URL(destination, baseUrl).href, { maxRedirects: 0 });
+    if (response.status() !== 200) throw new Error(`Landing link ${destination} returned ${response.status()}`);
+  }
   const canonical = "https://money-coder-commercial-accounting.vercel.app/";
   if (new URL(await interactionPage.locator('link[rel="canonical"]').getAttribute("href")).href !== canonical) throw new Error("Canonical URL is incorrect");
   if (new URL(await interactionPage.locator('meta[property="og:url"]').getAttribute("content")).href !== canonical) throw new Error("Open Graph URL is incorrect");
@@ -116,17 +123,27 @@ try {
   const singleCompanyTab = interactionPage.getByRole("tab", { name: "شركة واحدة" });
   if (await singleCompanyTab.getAttribute("aria-selected") !== "true") throw new Error("Accounting-office workflow tabs did not update");
   if (!await interactionPage.getByRole("tabpanel", { name: "شركة واحدة" }).getByText("عرض مستندات الشركة", { exact: true }).isVisible()) throw new Error("Office panel is not labelled by its active tab");
-  const revenueTab = interactionPage.getByRole("tab", { name: "الإيرادات", exact: true });
-  await revenueTab.click();
-  if (await revenueTab.getAttribute("aria-selected") !== "true") throw new Error("Financial Twin dashboard tabs did not update");
-  const extractionStep = interactionPage.getByRole("button", { name: /استخراج البيانات/ });
-  await extractionStep.click();
-  if (await extractionStep.getAttribute("aria-pressed") !== "true") throw new Error("Document journey did not update");
-  const flowTab = interactionPage.getByRole("tab", { name: "الإيراد والمصروف", exact: true });
-  await flowTab.click();
-  if (await flowTab.getAttribute("aria-selected") !== "true") throw new Error("Mobile reporting preview tabs did not update");
-  await interactionPage.getByRole("button", { name: /التصنيع والإنتاج/ }).click();
-  if (await interactionPage.getByRole("button", { name: /التصنيع والإنتاج/ }).getAttribute("aria-pressed") !== "true") throw new Error("Industry selector did not update");
+  for (const section of ["financial-twin", "offices", "mobile-reporting"]) {
+    for (const tab of await interactionPage.locator(`#${section}`).getByRole("tab").all()) {
+      await tab.click();
+      if (await tab.getAttribute("aria-selected") !== "true") throw new Error(`${section} tab did not update`);
+    }
+  }
+  for (const selector of ["[data-journey-step]", "button[data-industry]"]) {
+    for (const button of await interactionPage.locator(selector).all()) {
+      await button.click();
+      await interactionPage.locator(`${selector}[aria-pressed="true"]`).and(button).waitFor();
+      if (selector === "[data-journey-step]") {
+        const title = await button.locator("strong").textContent();
+        await interactionPage.locator(".mce-journey-panel").getByRole("heading", { name: title, exact: true }).waitFor();
+      }
+    }
+  }
+  for (const answer of await interactionPage.locator("#faq details").all()) {
+    const wasOpen = await answer.getAttribute("open") !== null;
+    await answer.locator("summary").click();
+    if ((await answer.getAttribute("open") !== null) === wasOpen) throw new Error("FAQ did not toggle");
+  }
   const registerResponse = await interactionPage.goto(`${baseUrl}/auth/register`, { waitUntil: "domcontentloaded", timeout: 60_000 });
   if (registerResponse?.status() !== 200) throw new Error(`Registration CTA route returned ${registerResponse?.status()}`);
   const registrationRole = interactionPage.getByLabel("نوع الحساب");
