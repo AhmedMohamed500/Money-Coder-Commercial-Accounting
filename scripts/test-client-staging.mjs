@@ -293,6 +293,28 @@ try {
   assert.deepEqual(await protectedHealth.json(), { status: "degraded", database: "connected", email: "configured", privateStorage: "misconfigured", rateLimit: "connected", documents: "blocked" });
   console.log("PASS: rate limit shared by two instances, private readiness and storage failure status");
 
+  await database.$executeRaw`ALTER TABLE money_coder_rate_limit RENAME TO acceptance_rate_limit_offline`;
+  try {
+    for (const endpoint of [app, second]) {
+      const blockedLogin = await fetch(endpoint.base + "/api/auth/login", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ email: companyEmail, password: newPassword }),
+      });
+      assert.equal(blockedLogin.status, 503);
+      assert.equal(blockedLogin.headers.get("retry-after"), "60");
+      assert.equal(blockedLogin.headers.has("set-cookie"), false);
+      const readiness = await fetch(endpoint.base + "/api/health/readiness", { headers: { authorization: "Bearer " + readinessToken } });
+      assert.equal(readiness.status, 503);
+      assert.equal((await readiness.json()).rateLimit, "unavailable");
+      assert.equal((await fetch(endpoint.base + "/api/health")).status, 200);
+    }
+  } finally {
+    await database.$executeRaw`ALTER TABLE acceptance_rate_limit_offline RENAME TO money_coder_rate_limit`;
+  }
+  const recoveredReadiness = await fetch(second.base + "/api/health/readiness", { headers: { authorization: "Bearer " + readinessToken } });
+  assert.equal((await recoveredReadiness.json()).rateLimit, "connected");
+  console.log("PASS: both instances failed closed during rate-limit table loss and readiness recovered");
+
   for (const server of servers) await server.stop();
   servers.length = 0;
   await database.$disconnect();

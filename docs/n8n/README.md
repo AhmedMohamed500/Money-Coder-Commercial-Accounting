@@ -20,7 +20,7 @@ Both types carry `version`, `eventId`, `organizationId`, `documentId`, `reviewId
 
 ## Workflow examples
 
-These files are synthetic manual workflows with no credential bindings. Import them into an isolated n8n workspace and use **Execute Workflow** for inspection. The repository tests parse the exports and execute their deterministic JavaScript steps. All three examples were also imported and run successfully through n8n CLI 2.15.1 against an isolated local SQLite user folder. None of the runs sent a notification or posted a journal. Keep diagnostics and external services disabled when repeating this exercise. [n8n CLI commands](https://docs.n8n.io/hosting/cli-commands/) · [Manual Trigger](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.manualworkflowtrigger) · [Code node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.code)
+These files are synthetic manual workflows with stable IDs and no credential bindings. Import the JSON files into a fresh isolated n8n workspace and run `n8n execute --id <workflow-id>` or use **Execute Workflow**. Check that all three remain inactive after execution. The repository tests parse the exports and execute their deterministic JavaScript steps. Keep diagnostics and external services disabled for this exercise. [n8n CLI commands](https://docs.n8n.io/hosting/cli-commands/) · [Manual Trigger](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.manualworkflowtrigger) · [Code node](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.code)
 
 | Workflow | Expected sample result |
 | --- | --- |

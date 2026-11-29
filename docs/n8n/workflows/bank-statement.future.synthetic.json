@@ -1,4 +1,5 @@
 {
+  "id": "McBankStmtMock01",
   "name": "Money Coder - future synthetic bank intake and human review",
   "active": false,
   "settings": { "executionOrder": "v1", "timezone": "UTC" },

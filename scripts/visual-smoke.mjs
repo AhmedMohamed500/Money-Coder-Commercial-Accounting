@@ -99,6 +99,15 @@ try {
     const response = await interactionPage.request.get(new URL(destination, baseUrl).href, { maxRedirects: 0 });
     if (response.status() !== 200) throw new Error(`Landing link ${destination} returned ${response.status()}`);
   }
+  for (const destination of ["/auth/forgot-password", "/auth/resend-verification", "/auth/reset-password", "/auth/verified"]) {
+    const response = await interactionPage.goto(`${baseUrl}${destination}`, { waitUntil: "domcontentloaded" });
+    if (response?.status() !== 200) throw new Error(`${destination} returned ${response?.status()}`);
+    if (!await interactionPage.getByRole("heading", { level: 1 }).isVisible()) throw new Error(`${destination} has no visible page heading`);
+    const overflow = await interactionPage.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+    if (overflow) throw new Error(`${destination} overflows at the mobile viewport`);
+  }
+  await interactionPage.goto(`${baseUrl}/`, { waitUntil: "domcontentloaded" });
+  await interactionPage.locator(".mcf-hero").waitFor({ state: "visible" });
   const canonical = "https://money-coder-commercial-accounting.vercel.app/";
   if (new URL(await interactionPage.locator('link[rel="canonical"]').getAttribute("href")).href !== canonical) throw new Error("Canonical URL is incorrect");
   if (new URL(await interactionPage.locator('meta[property="og:url"]').getAttribute("content")).href !== canonical) throw new Error("Open Graph URL is incorrect");

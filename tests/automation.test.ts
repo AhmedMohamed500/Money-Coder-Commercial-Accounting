@@ -128,10 +128,12 @@ function runSyntheticWorkflow(file: string) {
   type Node = { name: string; type: string; parameters: { jsCode?: string }; credentials?: unknown };
   type Connection = { node: string; type: string; index: number };
   const workflow = JSON.parse(readFileSync(new URL(`../docs/n8n/workflows/${file}`, import.meta.url), "utf8")) as {
+    id: string;
     active: boolean;
     nodes: Node[];
     connections: Record<string, { main: Connection[][] }>;
   };
+  expect(workflow.id).toMatch(/^[a-zA-Z0-9]{16}$/);
   expect(workflow.active).toBe(false);
   expect(workflow.nodes.map(node => node.type)).toEqual([
     "n8n-nodes-base.manualTrigger",

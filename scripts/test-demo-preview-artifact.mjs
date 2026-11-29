@@ -10,11 +10,13 @@ const input = process.argv[2];
 if (!input) throw new Error("Pass the isolated .vercel/output directory");
 const root = path.resolve(input);
 const staticRoot = path.join(root, "static");
-const config = JSON.parse(await readFile(path.join(root, "config.json"), "utf8"));
-assert.equal(config.version, 3);
-assert.ok(Array.isArray(config.routes));
+const configBytes = await readFile(path.join(root, "config.json"));
+const config = JSON.parse(configBytes.toString("utf8"));
+const reviewedConfig = JSON.parse(await readFile(new URL("../vercel.demo.json", import.meta.url), "utf8"));
+assert.deepEqual(config, { version: 3, routes: reviewedConfig.routes }, "Preview routing differs from the reviewed configuration");
 const entries = await readdir(root, { withFileTypes: true });
 assert.ok(entries.every(entry => !entry.isSymbolicLink()));
+assert.ok(entries.every(entry => ["config.json", "static", "functions"].includes(entry.name)), "Unexpected files at the artifact root");
 const functions = entries.find(entry => entry.name === "functions");
 if (functions) assert.deepEqual(await readdir(path.join(root, "functions")), [], "Static preview must contain no runtime functions");
 
@@ -96,7 +98,7 @@ try {
       await response.arrayBuffer();
     }
   }
-  console.log(JSON.stringify({ buildOutputVersion: config.version, functions: 0, staticFiles: staticFiles.size, sha256: hash.digest("hex"), blockedRequests: blocked.length * 2 }));
+  console.log(JSON.stringify({ buildOutputVersion: config.version, functions: 0, staticFiles: staticFiles.size, sha256: hash.digest("hex"), routingSha256: createHash("sha256").update(configBytes).digest("hex"), blockedRequests: blocked.length * 2 }));
   const e2e = fileURLToPath(new URL("./test-demo-e2e.mjs", import.meta.url));
   const child = spawn(process.execPath, [e2e], { stdio: "inherit", env: { ...process.env, DEMO_E2E_BASE_URL: url } });
   const result = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });
