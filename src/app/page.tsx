@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     siteName: "Money Coder",
     title: landingTitle,
     description: landingDescription,
-    images: [{ url: "/landing/financial-twin-hero-devices-v1.png", width: 1774, height: 887, alt: "عرض Money Coder المالي ببيانات افتراضية" }],
+    images: [{ url: "/landing/light-v3-architecture.webp", width: 2021, height: 778, alt: "واجهة Money Coder المعمارية" }],
   },
 };
 

@@ -94,7 +94,7 @@ const server = createServer(serve);
 await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
 const url = "http://127.0.0.1:" + server.address().port;
 try {
-  for (const [route, expected] of [["/", "mc2-hero"], ["/demo", "demo-app"], ["/demo/", "demo-app"]]) {
+  for (const [route, expected] of [["/", "mc3-hero"], ["/demo", "demo-app"], ["/demo/", "demo-app"]]) {
     const response = await fetch(url + route, { redirect: "manual" });
     assert.equal(response.status, 200, route);
     assert.match(response.headers.get("x-robots-tag") ?? "", /noindex/);

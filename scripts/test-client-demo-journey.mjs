@@ -15,11 +15,6 @@ const output = process.env.CLIENT_DEMO_OUTPUT ?? path.join(process.cwd(), "artif
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath });
 const reached = ["income", "position", "trial", "ledger", "journal", "kpi"];
-const showcaseTargets = {
-  statements: ["income", "position"],
-  trial: ["trial"], ledger: ["ledger"], journal: ["journal"],
-  indicators: ["kpi"], analysis: ["kpi"], trends: ["kpi"], management: ["kpi"],
-};
 const steps = ["overview", "journal", "ledger", "trial", "statements", "guardian"];
 const views = { journal: "journal", ledger: "ledger", trial: "trial", statements: "income" };
 const errors = new Set();
@@ -55,11 +50,14 @@ async function capture(page, name, element) {
   await page.evaluate(() => document.fonts.ready);
   const captureOptions = { path: path.join(output, name + ".png"), animations: "disabled" };
   if (element) await element.screenshot({ ...captureOptions, style: ".demo-topbar, .demo-skip { visibility: hidden !important; }" });
+  else if (name.endsWith("-landing")) await page.screenshot({
+    ...captureOptions, fullPage: true, style: ".mc3 [data-reveal-pending] { opacity: 1 !important; transform: none !important; }",
+  });
   else await page.screenshot(captureOptions);
 }
 
 try {
-  for (const width of [1440, 768, 390, 1920]) {
+  for (const width of [1440, 768, 390, 1280, 1920]) {
     const desktop = width >= 1440;
     const evidenceDesktop = width === 1440;
     const mobile = width === 390;
@@ -67,15 +65,42 @@ try {
     const page = await context.newPage();
     if (width === 768) await page.emulateMedia({ reducedMotion: "reduce" });
     assert.equal((await page.goto(origin.href))?.status(), 200);
-    await page.locator(".mc2-hero h1").waitFor();
-    const heroAnimation = await page.locator(".mc2-hero-dashboard").evaluate(node => getComputedStyle(node).animationName);
-    assert.equal(heroAnimation, width === 768 ? "none" : "mc2-enter");
+    await page.locator(".mc3-hero h1").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    assert.match(await page.locator(".mc3-hero h1").textContent(), /منصة متكاملة لإدارة.*الأعمال المالية والمحاسبية/);
+    assert.deepEqual(await page.locator(".mc3-content > *").evaluateAll(items => items.map(item => item.className)),
+      ["mc3-highlights", "mc3-solutions", "mc3-reports", "mc3-workflow", "mc3-audiences", "mc3-cta"]);
+    assert.deepEqual(await page.evaluate(() => [
+      document.documentElement.lang, document.documentElement.dir,
+      getComputedStyle(document.querySelector(".mc3-header")).position,
+      document.querySelector(".mc3").scrollWidth <= innerWidth,
+    ]), ["ar", "rtl", "sticky", true]);
+    assert.ok(await page.locator(".mc3-hero-title-tail").evaluate(node => {
+      const text = node.getBoundingClientRect();
+      const heading = node.parentElement.getBoundingClientRect();
+      return text.left >= heading.left - 1 && text.right <= heading.right + 1;
+    }), width + "px heading overflows its column");
+    const heroAnimation = await page.locator(".mc3-hero-device").evaluate(node => getComputedStyle(node).animationName);
+    assert.equal(heroAnimation, width === 768 ? "none" : "mc3-enter");
     if (desktop || mobile) await capture(page, width + "-landing");
+    if (mobile) {
+      const menu = page.getByRole("button", { name: "فتح القائمة" });
+      await menu.click();
+      assert.equal(await menu.count(), 0);
+      const close = page.getByRole("button", { name: "إغلاق القائمة" });
+      assert.equal(await close.getAttribute("aria-expanded"), "true");
+      await close.press("Escape");
+      assert.equal(await menu.getAttribute("aria-expanded"), "false");
+      await menu.click();
+      await page.locator("#mc3-mobile-menu a[href='#reports']").click();
+      assert.equal(new URL(page.url()).hash, "#reports");
+      assert.equal(await menu.getAttribute("aria-expanded"), "false");
+    }
     if (isolated) {
       assert.equal(await page.locator('a[href^="/auth/"], a[href^="/dashboard"]').count(), 0);
       assert.equal(await page.locator('meta[name="robots"]').getAttribute("content"), "noindex, nofollow");
-      const images = await page.locator(".mc2 img").all();
-      assert.equal(images.length, 7);
+      const images = await page.locator(".mc3 img").all();
+      assert.equal(images.length, 1);
       for (const image of images) {
         await image.scrollIntoViewIfNeeded();
         assert.ok(await image.evaluate(async element => {
@@ -84,10 +109,10 @@ try {
         }));
       }
     }
-    await page.locator("#mc2-report-trial").click();
-    await page.locator(".mc2-report-caption a[href='/demo#report-trial']").waitFor();
-    if (width === 768) assert.equal(await page.locator(".mc2-report-body").evaluate(node => getComputedStyle(node).animationName), "none");
-    const launch = page.locator(".mc2-hero a[href='/demo#tour-overview']");
+    await page.locator("#mc3-report-trial").click();
+    await page.locator("#mc3-report-panel a[href='/demo#report-trial']").waitFor();
+    if (width === 768) assert.equal(await page.locator(".mc3-report-paper").evaluate(node => getComputedStyle(node).animationName), "none");
+    const launch = page.locator(".mc3-hero a[href='/demo#tour-overview']");
     await launch.click();
     let guide = await waitForStep(page, "overview", width);
     let journalRows = 0;
@@ -188,18 +213,17 @@ try {
       }
     }
     await guide.locator("[data-tour-next]").click();
-    await page.locator("#reports .mc2-report-tabs").waitFor();
+    await page.locator("#reports .mc3-report-tabs").waitFor();
     assert.equal(new URL(page.url()).hash, "#reports");
 
     if (evidenceDesktop) {
-      const entries = new Map();
-      for (const [id, destinations] of Object.entries(showcaseTargets)) {
-        await page.locator("#mc2-report-" + id).click();
-        const hrefs = await page.locator(".mc2-report-caption a").evaluateAll(links => links.map(link => link.getAttribute("href")));
-        assert.deepEqual(hrefs, destinations.map(item => "/demo#report-" + item));
-        destinations.forEach((item, i) => entries.set(item, hrefs[i]));
+      const entries = [];
+      for (const id of reached) {
+        await page.locator("#mc3-report-" + id).click();
+        const href = await page.locator("#mc3-report-panel a").getAttribute("href");
+        assert.equal(href, "/demo#report-" + id);
+        entries.push([id, href]);
       }
-      assert.deepEqual([...entries.keys()].sort(), [...reached].sort());
       const reportPage = await context.newPage();
       for (const [view, href] of entries) {
         await reportPage.goto(new URL(href, origin).href);
@@ -212,12 +236,12 @@ try {
         assert.equal(await reportPage.locator('input[type="file"]').count(), 0);
       }
       await reportPage.close();
-      await page.locator("#mc2-report-journal").click();
-      await page.locator(".mc2-report-caption a").click();
+      await page.locator("#mc3-report-journal").click();
+      await page.locator("#mc3-report-panel a").click();
       await page.locator(".frc[data-report='journal']").waitFor();
       await page.goBack();
-      await page.locator("#reports .mc2-report-tabs").waitFor();
-      await page.locator("#mc2-report-statements").click();
+      await page.locator("#reports .mc3-report-tabs").waitFor();
+      await page.locator("#mc3-report-income").click();
       await capture(page, width + "-landing-report-links", page.locator("#reports"));
     }
     await context.close();

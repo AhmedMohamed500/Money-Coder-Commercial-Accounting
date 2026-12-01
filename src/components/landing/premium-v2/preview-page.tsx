@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { PremiumLanding } from "@/components/landing/premium-v2/premium-landing";
+import { LightPremiumLanding } from "@/components/landing/light-v3/landing";
 
 export const metadata: Metadata = {
   title: { absolute: "Money Coder | معاينة العميل" },
@@ -8,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function PreviewLandingPage() {
-  return <PremiumLanding signedIn={false} preview />;
+  return <LightPremiumLanding signedIn={false} preview />;
 }
