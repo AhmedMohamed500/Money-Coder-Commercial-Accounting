@@ -24,6 +24,7 @@ export type GuidedPreferences = {
   visits?: Record<string, Visit[]>;
   dismissed?: string[];
   zeroOpening?: string[];
+  operationUsage?: Record<string, Record<string, number>>;
 };
 export const roles = {
   cash: ["الخزنة", "Cash"],

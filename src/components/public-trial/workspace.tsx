@@ -6,13 +6,15 @@ import { isLedgerEntry } from "@/application/accounting/rules";
 import { activities, milestones, projection, type ExperienceMode, type Pair, type View, type Visit, type WizardDraft } from "@/application/public-trial/guidance";
 import { activeCompany, createCompany, decimal, draftReversal, emptyTrial, findings, saveDraft, selectCompany, transition, TrialError, type EditableLine, type Trial } from "@/application/public-trial/ledger";
 import { createGuidedCompany, operations } from "@/application/public-trial/operations";
+import { createOrangeExampleCompany } from "@/application/public-trial/orange-example-company";
 import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
 import type { Account, JournalEntry } from "@/domain/demo/types";
 import { Brand } from "./brand";
 import { DraftEditor, onForm, value, type DraftValues } from "./editor";
 import { Glossary, Guide, Impact } from "./guided-help";
-import { accountName, Accounts, ActivityLog, CashSnapshot, Documents, Guardian, Numbers, Periods, reportNames, Reports, Trends, type Apply } from "./guided-views";
+import { accountName, Accounts, ActivityLog, CashSnapshot, Documents, Guardian, Periods, reportNames, Reports, Trends, type Apply } from "./guided-views";
+import { Numbers } from "./metric-grid";
 import { CompanyWizard, Journey, steps } from "./onboarding";
 import { Operations } from "./operations-center";
 import { localized, messages, statusNames, warning, type Translate } from "./labels";
@@ -34,6 +36,12 @@ const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] =
 const channelName="money-coder-public-trial-v1";
 const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"?"accounts":view==="guardian"?"guardian":view==="reports"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
+type Destination={view:View;report?:ReportView;mode?:ExperienceMode};
+const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},review:{view:"review"},
+  posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
+  "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
+  "report-ledger":{view:"reports",report:"ledger"},"report-trial":{view:"reports",report:"trial"},
+  "report-income":{view:"reports",report:"income"},"report-position":{view:"reports",report:"position"}};
 
 export function TrialWorkspace() {
   const [state,setState]=useState<Trial>(()=>emptyTrial());
@@ -55,6 +63,7 @@ export function TrialWorkspace() {
   const [guidePreference,setGuideCollapsed]=useState<boolean>();
   const [guideMobile,setGuideMobile]=useState(false);
   const [context,setContext]=useState("");
+  const [landingDestination,setLandingDestination]=useState<Destination>();
   const lock=useRef(false);
   const broadcast=useRef<BroadcastChannel|null>(null);
   const main=useRef<HTMLDivElement>(null);
@@ -78,7 +87,28 @@ export function TrialWorkspace() {
     let active=true;
     const reload=()=>readTrial().then(result=>{if(active){setState(result);setReady(true);setStorageFailed(false);}})
       .catch(()=>{if(active){setReady(true);setStorageFailed(true);}});
-    void reload();
+    async function initialize(){
+      const hash=window.location.hash.slice(1);
+      const target=Object.hasOwn(destinations,hash)?destinations[hash]:undefined;
+      if(!target){await reload();return;}
+      try{
+        let current=await readTrial();
+        if(!active)return;
+        if(target.mode&&target.mode!==(current.guided?.mode??"guided")){
+          try{current=await updateTrial(current.revision,next=>{(next.guided??={}).mode=target.mode;});}
+          catch(cause){if(!(cause instanceof TrialError)||cause.message!=="STALE")throw cause;current=await readTrial();}
+        }
+        if(!active)return;
+        setState(current);
+        if(activeCompany(current)){
+          setScreen(target.view);
+          if(target.report)setReport(target.report);
+          if(target.report==="ledger")setAccount(current.accounts.find(item=>item.organizationId===current.companyId&&item.postingAllowed)?.id??"");
+        }else setLandingDestination(target);
+        setReady(true);
+      }catch{if(active){setReady(true);setStorageFailed(true);}}
+    }
+    void initialize();
     const channel=typeof BroadcastChannel==="undefined"?null:new BroadcastChannel(channelName);
     broadcast.current=channel;
     if(channel)channel.onmessage=()=>void reload();
@@ -119,7 +149,14 @@ export function TrialWorkspace() {
   function openJournal(id:string){navigate("journal");setEntryId(id);}
   function addEntry(draft:DraftValues) {
     let id="";
-    void apply(next=>{id=saveDraft(next,draft).id;},()=>{if(screen!=="opening")navigate("journal");setEntryId(id);});
+    void apply(next=>{
+      id=saveDraft(next,draft).id;
+      if(draft.templateId){
+        const usage=(next.guided??={}).operationUsage??={};
+        const companyUsage=usage[next.companyId]??={};
+        companyUsage[draft.templateId]=(companyUsage[draft.templateId]??0)+1;
+      }
+    },()=>{if(screen!=="opening")navigate("journal");setEntryId(id);});
   }
   function describeLines(lines:EditableLine[]){
     const result=projection(accounts,lines);
@@ -147,8 +184,17 @@ export function TrialWorkspace() {
     });
   }
   function startSample(){
-    void apply(next=>createCompany(next,{name:t("شركة النور التجريبية","Al Nour Example Company"),activity:t("خدمات افتراضية","Fictional services"),year:2026,openingDate:"2026-01-01",preset:true,quick:true}),
-      ()=>{setWizard(false);setPeriod("");navigate("dashboard");});
+    let firstAccount="";
+    void apply(next=>{
+      if(landingDestination?.report||landingDestination?.view==="guardian")createOrangeExampleCompany(next);
+      else createCompany(next,{name:t("شركة النور التجريبية","Al Nour Example Company"),activity:t("خدمات افتراضية","Fictional services"),year:2026,openingDate:"2026-01-01",preset:true,quick:true});
+      firstAccount=next.accounts.find(item=>item.organizationId===next.companyId&&item.postingAllowed)?.id??"";
+    },()=>{
+      setWizard(false);setPeriod("");
+      navigate(landingDestination?.view??"dashboard",landingDestination?.report);
+      if(landingDestination?.report==="ledger")setAccount(firstAccount);
+      setLandingDestination(undefined);
+    });
   }
   const wizardForm=wizard&&<CompanyWizard draft={state.guided?.wizard} t={t} busy={busy}
     store={draft=>void apply(next=>{(next.guided??={}).wizard=draft;})}
@@ -164,7 +210,7 @@ export function TrialWorkspace() {
   const heading=screen==="reports"&&!reportMenu?localized(t,reportNames[report]):selectedOperation&&screen==="operations"?localized(t,selectedOperation.label):labels(screen);
   const welcomeLinks=ready&&!company&&!storageFailed;
 
-  return <main className="trial-shell v2-shell" data-mode={mode} dir={english?"ltr":"rtl"} lang={english?"en":"ar"}
+  return <main className="trial-shell v2-shell v3-workspace" data-mode={mode} dir={english?"ltr":"rtl"} lang={english?"en":"ar"}
     onKeyDown={event=>{if(event.key==="Escape"){setNavMobile(false);setGuideMobile(false);}}}>
     <header className="trial-top v2-top">
       {/* Full document navigation keeps the stand-alone export independent from RSC requests. */}
@@ -183,7 +229,9 @@ export function TrialWorkspace() {
     {welcomeLinks&&<section className="v2-welcome">
       <div className="v2-welcome-title"><p className="trial-kicker">{t("دفتر تدريبي مجاني","Free practice book")}</p>
         <h1>{t("كيف تحب تبدأ تجربتك؟","How would you like to start?")}</h1>
-        <p>{t("ابدأ من شركة مثال أو ابنِ شركتك خطوة بخطوة، وشوف الأرقام تتغيّر لما ترحّل.","Open an example company or build your own, then watch the numbers change when you post.")}</p></div>
+        <p>{landingDestination&&landingDestination.view!=="dashboard"
+          ?t("ابدأ بشركة مثال لفتح","Open an example company to view")+" "+(landingDestination.report?localized(t,reportNames[landingDestination.report]):labels(landingDestination.view))+"."
+          :t("ابدأ من شركة مثال أو ابنِ شركتك خطوة بخطوة، وشوف الأرقام تتغيّر لما ترحّل.","Open an example company or build your own, then watch the numbers change when you post.")}</p></div>
       {!wizard&&<div className="trial-choices">
         <article className="trial-card"><BookOpen aria-hidden/><h2>{t("استكشف شركة مثال","Explore an example company")}</h2>
           <p>{t("دليل حسابات جاهز مع قيد افتتاح وبيع ومصروف، وتقارير ناتجة عن الحركات دي.","A working chart, posted opening balances, a sale, an expense and their reports.")}</p>
@@ -244,7 +292,7 @@ export function TrialWorkspace() {
           {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}
             save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} describe={describeLines}/>}
           {screen==="periods"&&<Periods {...{state,t,busy,apply}}/>}
-          {screen==="reports"&&<Reports {...{state,accounts,report,period,account,t,english}} choose={next=>{
+          {screen==="reports"&&<Reports key={company.id+report} {...{state,accounts,report,period,account,t,english}} choose={next=>{
             setReport(next);setReportMenu(false);if(next==="ledger"&&!account)setAccount(accounts.find(item=>item.postingAllowed)?.id??"");mark("reports",next);
           }} changePeriod={setPeriod} changeAccount={setAccount} open={openJournal} ledger={openLedger} documents={()=>navigate("documents")}/>}
           {screen==="documents"&&<Documents {...{state,t,busy,apply}}/>}
@@ -288,8 +336,12 @@ function Dashboard({state,company,accounts,entries,period,periods,mode,english,t
         <Plus aria-hidden/>{mode==="guided"?t("عملية مالية جديدة","New financial operation"):t("قيد يومية جديد","New journal entry")}</button>
         <button className="trial-secondary" onClick={()=>navigate("reports")}>{t("فتح التقارير","Open reports")}</button></div>
     </section>
-    <section className="trial-card v2-dashboard-metrics"><header><h2>{t("الأداء والمركز المالي","Performance and financial position")}</h2><span>EGP</span></header>
-      <Numbers metrics={data.metrics}/><CashSnapshot {...{accounts,entries,t}} through={last?.endsAt}/></section>
+    <div className="v3-dashboard-summary">
+      <section className="trial-card v2-dashboard-metrics"><header><h2>{t("الأداء والمركز المالي","Performance and financial position")}</h2><span>EGP</span></header>
+        <Numbers metrics={data.metrics}/></section>
+      <section className="trial-card v3-liquidity"><header><h2>{t("السيولة","Liquidity")}</h2><span>EGP</span></header>
+        <CashSnapshot {...{accounts,entries,t}} through={last?.endsAt}/></section>
+    </div>
     <section className="v2-shortcuts">
       {([[t("بانتظار المراجعة","Awaiting review"),visible.filter(item=>item.status==="PENDING_APPROVAL").length,"review"],
         [t("قيود مرحّلة","Posted journals"),visible.filter(isLedgerEntry).length,"posting"],
@@ -301,8 +353,7 @@ function Dashboard({state,company,accounts,entries,period,periods,mode,english,t
       <button className="trial-secondary" onClick={()=>navigate(next?.[1]??"setup",next?.[2],incomplete===3?"cash-sale":incomplete===4?"expense":undefined)}>
         {t("افتح الخطوة","Open next step")}<ArrowLeft aria-hidden/></button></header>
       <progress max={completed.length} value={completed.filter(Boolean).length} aria-label={t("تقدم الإعداد","Setup progress")}/></section>}
-    <Trends {...{state,t,period}}/>
-    <ActivityLog {...{state,t,open}} limit={5}/>
+    <div className="v3-dashboard-lower"><Trends {...{state,t,period}}/><ActivityLog {...{state,t,open}} limit={5}/></div>
   </>;
 }
 

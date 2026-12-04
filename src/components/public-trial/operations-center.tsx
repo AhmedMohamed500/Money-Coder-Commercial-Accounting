@@ -2,13 +2,13 @@
 
 import { useState } from "react";
 import { ArrowLeft, ArrowLeftRight, Banknote, CircleHelp, Receipt, Search, WalletCards } from "lucide-react";
-import { roles, type View } from "@/application/public-trial/guidance";
+import { projection, roles, type View } from "@/application/public-trial/guidance";
 import { categories, eligibleFor, mappedLines, operations, type Category } from "@/application/public-trial/operations";
 import { canUseDate } from "@/application/public-trial/guidance";
 import { activeCompany, TrialError, type EditableLine, type Trial } from "@/application/public-trial/ledger";
 import type { Account } from "@/domain/demo/types";
 import { attachmentLabel, value, type DraftValues } from "./editor";
-import { Impact } from "./guided-help";
+import { Impact, TermHint } from "./guided-help";
 import { localized, messages, type Translate } from "./labels";
 
 const icons = {selling:Receipt,spending:WalletCards,treasury:ArrowLeftRight,funding:Banknote,adjustments:CircleHelp};
@@ -18,6 +18,13 @@ const unavailable = [
   ["سحب المالك وتحديد معاملته حسب الشكل القانوني","Owner draws by legal structure"],
   ["حساب الضرائب والفوائد والإهلاك تلقائيًا","Automatic tax, interest and depreciation calculations"],
 ] as const;
+const descriptions:Record<Category,readonly[string,string]>={
+  selling:["سجّل الإيراد والتحصيل من العملاء.","Record revenue and customer receipts."],
+  spending:["سجّل مصروفات التشغيل والمبالغ المستحقة والسداد للموردين.","Record operating costs, amounts due and supplier payments."],
+  treasury:["تابع الحركة بين الخزنة والبنوك والحسابات النقدية.","Track movements between cash and bank accounts."],
+  funding:["سجّل رأس المال والأصول ومبالغ التمويل.","Record capital, assets and financing amounts."],
+  adjustments:["أثبت التسويات وأثرها على نتائج الفترة.","Record adjustments and their effects on the period."],
+};
 
 export function Operations({ state, accounts, selected, choose, save, t, busy, context, navigate }: {
   state: Trial; accounts: Account[]; selected: string; choose: (id: string) => void; save: (draft: DraftValues)=>void;
@@ -26,6 +33,12 @@ export function Operations({ state, accounts, selected, choose, save, t, busy, c
   const [search, setSearch]=useState("");
   const [category,setCategory]=useState<Category | "">("");
   const operation=operations.find(item=>item.id===selected);
+  const usage=state.guided?.operationUsage?.[state.companyId];
+  const frequent=usage?operations.filter(item=>usage[item.id]>0).sort((a,b)=>usage[b.id]-usage[a.id]).slice(0,3):[];
+  function select(id:string,reason:readonly[string,string]){
+    choose(id);
+    context(localized(t,reason));
+  }
   if (operation) return <OperationForm key={operation.id} {...{operation,state,accounts,save,t,busy,context}} back={()=>{choose("");context("");}} setup={()=>navigate("accounts")}/>;
   return <section className="trial-card v2-operations">
     <header><div><p className="trial-kicker">{t("العمليات المالية","Financial operations")}</p>
@@ -34,12 +47,18 @@ export function Operations({ state, accounts, selected, choose, save, t, busy, c
     <div className="trial-fields"><label className="v2-search">{t("ابحث عن عملية","Find an operation")}<span><Search aria-hidden/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder={t("مثال: بيع، راتب، إيداع","Example: sale, salary, deposit")} /></span></label>
       <label>{t("تصنيف العملية","Operation category")}<select value={category} onChange={e=>setCategory(e.target.value as Category | "")}><option value="">{t("كل العمليات","All operations")}</option>
         {Object.entries(categories).map(([key,label])=><option key={key} value={key}>{localized(t,label)}</option>)}</select></label></div>
+    {!category&&!search.trim()&&frequent.length>0&&<section className="v2-operation-group v3-frequent">
+      <h3>{t("عمليات تستخدمها كثيرًا","Frequently used operations")}</h3>
+      <div>{frequent.map(item=><button type="button" key={item.id} className="trial-secondary" onClick={()=>select(item.id,item.reason)}
+        aria-label={t("استخدم مجددًا","Reuse")+" "+localized(t,item.label)}>{localized(t,item.label)}<ArrowLeft aria-hidden/></button>)}</div>
+    </section>}
     {Object.entries(categories).filter(([key])=>!category||category===key).map(([key,label])=>{
       const options=operations.filter(item=>item.category===key&&item.label.some(name=>name.toLowerCase().includes(search.trim().toLowerCase())));
       if(!options.length) return null;
       const Icon=icons[key as Category];
       return <section key={key} className="v2-operation-group"><h3><Icon aria-hidden/>{localized(t,label)}</h3>
-        <div>{options.map(item=><button type="button" key={item.id} className="trial-secondary" onClick={()=>{choose(item.id);context(localized(t,item.reason));}}>
+        <p>{localized(t,descriptions[key as Category])}</p>
+        <div>{options.map(item=><button type="button" key={item.id} className="trial-secondary" onClick={()=>select(item.id,item.reason)}>
           {localized(t,item.label)}<ArrowLeft aria-hidden/></button>)}</div></section>;
     })}
     {search.trim() && !operations.some(item=>(!category||item.category===category)&&item.label.some(name=>name.toLowerCase().includes(search.trim().toLowerCase()))) &&
@@ -67,6 +86,7 @@ function OperationForm({ operation, state, accounts, save, t, busy, context, bac
   const [preview,setPreview]=useState<DraftValues>();
   const [error,setError]=useState("");
   const lines:EditableLine[]=[{accountId:debit,debit:amount,credit:""},{accountId:credit,debit:"",credit:amount}];
+  const liveValid=projection(accounts,lines).valid&&canUseDate(state,date);
   const why=localized(t,operation.reason);
   function update(side:string,left:string,right:string,money:string) {
     const account=accounts.find(item=>item.id===side)?.name;
@@ -84,7 +104,7 @@ function OperationForm({ operation, state, accounts, save, t, busy, context, bac
         const form=new FormData(event.currentTarget);
         try {
           if(!canUseDate(state,date)) throw new TrialError("CLOSED");
-          setPreview({source:"MANUAL",reference:value(form,"reference"),date,memo:value(form,"description"),sourceDocumentId:value(form,"document")||undefined,
+          setPreview({source:"MANUAL",templateId:operation.id,reference:value(form,"reference"),date,memo:value(form,"description"),sourceDocumentId:value(form,"document")||undefined,
             lines:mappedLines(operation,accounts,debit,credit,amount)});
         } catch(cause){setError(cause instanceof TrialError ? cause.message : "ACCOUNT");}
       }}>
@@ -106,9 +126,13 @@ function OperationForm({ operation, state, accounts, save, t, busy, context, bac
       </div>
       {amount && <Impact {...{accounts,lines,t,state,date}}/>}
       {error && <p role="alert" className="trial-error">{localized(t,messages[error]??messages.ACCOUNT)}</p>}
-      {preview && <div className="v2-journal-preview"><h3>{t("معاينة القيد قبل الحفظ","Journal preview before saving")}</h3><p>{preview.reference} · {preview.date} · {preview.memo}</p>
-        <table><thead><tr><th>{t("الحساب","Account")}</th><th>{t("مدين","Debit")}</th><th>{t("دائن","Credit")}</th></tr></thead>
-          <tbody>{preview.lines.map(line=><tr key={line.accountId}><td>{accounts.find(item=>item.id===line.accountId)?.name}</td><td dir="ltr">{line.debit||"—"}</td><td dir="ltr">{line.credit||"—"}</td></tr>)}</tbody></table>
+      {(preview||liveValid)&&<div className={preview?"v2-journal-preview":"v3-live-journal"}><h3>{preview?t("معاينة القيد قبل الحفظ","Journal preview before saving"):t("القيد المقترح","Proposed journal")}</h3>
+        {preview&&<p>{preview.reference} · {preview.date} · {preview.memo}</p>}
+        <div className="trial-table"><table><thead><tr><th>{t("الحساب","Account")}</th>
+          <th>{t("مدين","Debit")}<TermHint label={t("شرح المدين","About debit")}>{t("المدين يزيد عادةً الأصول والمصروفات.","A debit generally increases assets and expenses.")}</TermHint></th>
+          <th>{t("دائن","Credit")}<TermHint label={t("شرح الدائن","About credit")}>{t("الدائن يزيد عادةً الالتزامات وحقوق الملكية والإيرادات.","A credit generally increases liabilities, equity and revenue.")}</TermHint></th></tr></thead>
+          <tbody>{(preview?.lines??lines).map(line=><tr key={line.accountId}><td>{accounts.find(item=>item.id===line.accountId)?.name}</td><td dir="ltr">{line.debit||"—"}</td><td dir="ltr">{line.credit||"—"}</td></tr>)}</tbody>
+        </table></div>
       </div>}
       <div className="trial-actions">{preview ? <button type="button" disabled={busy} onClick={()=>save(preview)}>{t("أكد واحفظ المسودة","Confirm and save draft")}</button>
         : <button disabled={busy}>{t("معاينة القيد","Preview journal")}</button>}</div>

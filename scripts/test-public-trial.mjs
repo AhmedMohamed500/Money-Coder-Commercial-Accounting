@@ -35,6 +35,14 @@ async function nav(page, name) {
   await item.click();
 }
 async function snap(page,name) { await page.screenshot({path:join(views,name+".png"),fullPage:true,animations:"disabled"}); }
+async function loadLandingImages(page){
+  const images=page.locator(".v3-sectors img");
+  for(const image of await images.all()){
+    await image.scrollIntoViewIfNeeded();
+    assert.equal(await image.evaluate(element=>element.decode().then(()=>element.naturalWidth>0).catch(()=>false)),true);
+  }
+  await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo(0,0);});
+}
 async function selectLabel(element, match) {
   const options = await element.locator("option").evaluateAll(nodes => nodes.map(node => ({ label: node.label, value: node.value })));
   const option = options.find(item => match.test(item.label));
@@ -56,7 +64,7 @@ async function template(page, kind, reference, description, amount, debit, credi
   await button(page, "Preview journal").click();
   await visible(page.getByRole("heading",{name:"Journal preview before saving"}));
   assert.equal((await databaseState(page)).journals.some(entry=>entry.reference===reference),false);
-  if(capture) await snap(page,"08-guided-transaction");
+  if(capture) { await snap(page,"08-guided-transaction"); await snap(page,"09-journal-preview"); }
   await button(page,"Confirm and save draft").click();
   await visible(page.locator("[data-entry=detail]").getByRole("heading", { name: reference + " · Draft" }));
 }
@@ -190,9 +198,10 @@ try {
   browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const first = await context();
   const page = await first.newPage();
-  const cta = page.getByRole("link", { name: "ابدأ تجربتك المحاسبية", exact:true }).first();
+  const cta = page.getByRole("link", { name: "ابدأ مجانًا الآن", exact:true });
   await page.goto(origin);
   await cta.waitFor();
+  await loadLandingImages(page);
   for (const width of widths) {
     await fit(page, width);
     if (width === 390 || width === 1440) {
@@ -200,8 +209,29 @@ try {
     }
   }
   await page.setViewportSize({ width: 1440, height: 920 });
-  await button(page,"بعد المصروف").click();
-  await visible(page.locator(".v2-preview-amounts").getByText("1100.00",{exact:true}));
+  await visible(page.locator("#v3-report-panel").getByText("566,200.00",{exact:true}));
+  const selector=page.getByRole("group",{name:"اختر تقريرًا للمعاينة"});
+  for(const name of ["المركز المالي","ميزان المراجعة","دفتر الأستاذ العام","القيود اليومية","لوحة المؤشرات","قائمة الدخل"]){
+    const choice=selector.getByRole("button",{name:new RegExp("^"+name)});
+    await choice.click();
+    await visible(page.locator("#v3-report-panel").getByRole("heading",{name,exact:true}));
+    assert.equal(await choice.getAttribute("aria-pressed"),"true");
+  }
+  await snap(page,"01b-landing-reports");
+  const modeContext=await context();
+  const preview=await modeContext.newPage();
+  await preview.goto(origin);
+  await preview.getByRole("link",{name:"افتح الوضع الاحترافي",exact:true}).click();
+  await visible(preview.getByRole("button",{name:"الوضع الاحترافي",exact:true,pressed:true}));
+  assert.equal(await button(preview,"الوضع الاحترافي").getAttribute("aria-pressed"),"true");
+  await modeContext.close();
+  const sampleContext=await context();
+  const samplePage=await sampleContext.newPage();
+  await samplePage.goto(origin+"/trial#report-ledger");
+  await button(samplePage,"ابدأ تجربة سريعة").click();
+  await visible(samplePage.locator(".trial-report").getByRole("heading",{name:"الأستاذ العام",exact:true}));
+  await visible(samplePage.locator(".trial-report .trial-metrics").getByText("1248500.00",{exact:true}));
+  await sampleContext.close();
   await cta.click();
   await visible(button(page, "ابدأ تجربة سريعة"));
   await snap(page,"02-trial-entry");
@@ -268,7 +298,7 @@ try {
   await duplicate.getByRole("button", { name: /^TR-SALE ·/ }).click();
   await visible(button(duplicate, "Post entry"));
   await button(page, "Post entry").click();
-  await snap(page,"09-journal-preview-and-posting");
+  await snap(page,"09b-posting-confirmation");
   await button(page,"Confirm posting").click();
   await visible(page.getByRole("heading", { name: "TR-SALE · Posted" }));
   await button(duplicate, "Post entry").click();
@@ -282,6 +312,10 @@ try {
   await visible(page.getByRole("alert").filter({ hasText: "linked to an entry" }));
   await template(page, "Paid administration expense", "TR-EXP", "Fictional expenses", "40.12", expense, cash);
   await post(page, "TR-EXP");
+  await nav(page,"Financial operations");
+  await visible(page.getByRole("heading",{name:"Frequently used operations"}));
+  await visible(button(page,"Reuse Cash sale"));
+  await nav(page,"Journal entries");
   results.push("Balanced opening, mapped sale and expense, simulated approvals, sample attachment and two-tab duplicate rejection");
 
   await button(page, "New entry").click();
@@ -351,6 +385,9 @@ try {
   await metric(page, "Net profit", "150.37");
   await metric(page, "Assets", "1150.37");
   await metric(page, "Equity", "1150.37");
+  await page.getByLabel("Search report rows").fill("300");
+  assert.equal(await page.locator(".trial-report tbody tr").count(),1);
+  await page.getByLabel("Search report rows").clear();
   assert.match(await page.locator(".trial-reconcile").innerText(), /1150\.37 = 1150\.37/);
   const pendingDownload = page.waitForEvent("download");
   await button(page, "Download CSV").click();
@@ -432,7 +469,8 @@ try {
   const migrated=await migratedContext.newPage();
   await migrated.goto(origin+"/trial");
   await visible(button(migrated,"ابدأ تجربة سريعة"));
-  const baseline=legacyTrial();
+  const baseline={...legacyTrial(),guided:{mode:"guided",visits:{"v1-company":["accounts","ledger"]},dismissed:["v1-company"],
+    wizard:{step:2,name:"Saved V2 draft",activity:"services",year:"2026",date:"2026-01-01",plan:"recommended",next:"opening"}}};
   await databaseState(migrated,baseline);
   await migrated.reload();
   await visible(migrated.getByRole("heading",{name:"V1 Example",exact:true}));
@@ -444,10 +482,11 @@ try {
   assert.equal(await button(migrated,"Professional mode").getAttribute("aria-pressed"),"true");
   const retained=await databaseState(migrated);
   for(const [key,data] of Object.entries(baseline)) {
-    if(key!=="revision")assert.deepEqual(retained[key],data,"V1 field changed: "+key);
+    if(key==="guided")assert.deepEqual(retained[key],{...data,mode:"professional"},"V2 workflow preferences changed");
+    else if(key!=="revision")assert.deepEqual(retained[key],data,"Previous accounting field changed: "+key);
   }
   await migratedContext.close();
-  results.push("V1 IndexedDB state preserved record-for-record after mode selection and reload");
+  results.push("V2 IndexedDB records and wizard/tour progress preserved after mode selection and reload");
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(undesired, []);
   const reconciliation = {

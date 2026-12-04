@@ -9,15 +9,13 @@ import { asCsv, reportViews, sandboxReports, type ReportView } from "@/applicati
 import type { Account, JournalEntry } from "@/domain/demo/types";
 import { AccountEditor, attachmentLabel, onForm, value } from "./editor";
 import { classNames, localized, messages, statusNames, type Translate } from "./labels";
+import { Numbers } from "./metric-grid";
 
 export type Apply = (change: (state: Trial)=>void, done?:()=>void, reset?:boolean)=>Promise<void>;
 export const reportNames: Record<ReportView, Pair> = { dashboard:["المؤشرات","KPIs"], journal:["اليومية","Journal"], ledger:["الأستاذ العام","General ledger"], trial:["ميزان المراجعة","Trial balance"], income:["قائمة الدخل","Income statement"], position:["المركز المالي","Financial position"] };
 export const accountName=(account?:Account)=>account ? account.code+" · "+account.name : "—";
 const translated=(t:Translate,action:string)=>statusNames[action] ? localized(t,statusNames[action]) : action;
 
-export function Numbers({metrics}: {metrics: readonly (readonly [string,number])[]}) {
-  return <div className="trial-metrics">{metrics.map(([name,amount])=><div key={name}><span>{name}</span><strong dir="ltr">{decimal(amount)}</strong></div>)}</div>;
-}
 export function ActivityLog({ state,t,open,limit=30 }: {state:Trial;t:Translate;open:(id:string)=>void;limit?:number}) {
   const events=state.history.filter(item=>item.organizationId===state.companyId).slice(-limit).reverse();
   return <section className="trial-card v2-activity"><header><div><h2>{t("سجل النشاط","Activity log")}</h2><p>{t("آخر التغييرات داخل هذه الشركة.","Recent activity for this company.")}</p></div><Activity aria-hidden/></header>
@@ -171,14 +169,17 @@ export function Reports({state,accounts,report,period,account,choose,changePerio
   changeAccount:(id:string)=>void;open:(id:string)=>void;ledger:(id:string)=>void;documents:()=>void;t:Translate;english:boolean;
 }) {
   const [detailId,setDetailId]=useState("");
+  const [query,setQuery]=useState("");
   const drawer=useRef<HTMLElement>(null);
   const detail=accounts.find(item=>item.id===detailId);
   useEffect(()=>{drawer.current?.focus();},[detailId]);
   const data=useMemo(()=>sandboxReports(state,period,account,report,english),[state,period,account,report,english]);
+  const needle=query.trim().toLocaleLowerCase();
+  const matching=needle?data.report.rows.filter(row=>row.cells.some(cell=>(typeof cell==="number"?decimal(cell):cell).toLocaleLowerCase().includes(needle))):data.report.rows;
   const company=state.companies.find(item=>item.id===state.companyId);
   const periods=state.financialPeriods.filter(item=>item.organizationId===state.companyId);
   function download(){
-    const blob=new Blob([asCsv(data.report,english)],{type:"text/csv;charset=utf-8"});
+    const blob=new Blob([asCsv({...data.report,rows:matching},english)],{type:"text/csv;charset=utf-8"});
     const href=URL.createObjectURL(blob);const a=document.createElement("a");a.href=href;a.download="money-coder-"+report+".csv";
     a.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
   }
@@ -191,6 +192,8 @@ export function Reports({state,accounts,report,period,account,choose,changePerio
         {["journal","ledger","trial"].includes(report)&&<label>{t("حساب التقرير","Report account")}<select value={account} onChange={event=>changeAccount(event.target.value)}>
           <option value="">{report==="ledger"?t("اختر حسابًا","Choose an account"):t("كل الحسابات","All accounts")}</option>
           {accounts.filter(item=>item.postingAllowed).map(item=><option key={item.id} value={item.id}>{accountName(item)}</option>)}</select></label>}
+        <label>{t("بحث في سطور التقرير","Search report rows")}<input value={query} onChange={event=>setQuery(event.target.value)}
+          placeholder={t("رقم أو حساب أو مرجع","Amount, account or reference")}/></label>
       </div>
       <div className="trial-actions"><button className="trial-secondary" onClick={download}><ArrowDownToLine aria-hidden/>{t("تنزيل CSV","Download CSV")}</button>
         <button className="trial-secondary" onClick={()=>window.print()}><Printer aria-hidden/>{t("طباعة / PDF","Print / PDF")}</button></div>
@@ -202,9 +205,9 @@ export function Reports({state,accounts,report,period,account,choose,changePerio
         {data.checks.trial&&data.checks.position?t("ميزان المراجعة متوازن، والأصول = الالتزامات + حقوق الملكية.","Trial balance reconciles. Assets = liabilities + equity."):t("تحتاج الأرصدة إلى مراجعة.","The balances need review.")}
         <span dir="ltr">{decimal(data.checks.debit)} = {decimal(data.checks.credit)}</span>
       </p>
-      {data.report.rows.length ? <div className="trial-table" tabIndex={0} aria-label={t("جدول التقرير","Report table")}><table>
+      {matching.length ? <div className="trial-table" tabIndex={0} aria-label={t("جدول التقرير","Report table")}><table>
         <thead><tr>{data.report.columns.map((name,i)=><th key={i} scope="col">{localized(t,name)}</th>)}<th scope="col">{t("التفاصيل","Details")}</th></tr></thead>
-        <tbody>{data.report.rows.map((row,index)=><tr key={index} className={row.entryId||row.accountId?"":"v2-total-row"}>
+        <tbody>{matching.map((row,index)=><tr key={index} className={row.entryId||row.accountId?"":"v2-total-row"}>
           {row.cells.map((cell,i)=><td key={i} dir={typeof cell==="number"?"ltr":undefined}>{typeof cell==="number"?decimal(cell):cell}</td>)}
           <td><div className="trial-actions">{row.entryId&&<button className="trial-text" onClick={()=>open(row.entryId!)}>{t("القيد","Entry")}</button>}
             {row.accountId&&<button className="trial-text" onClick={()=>setDetailId(row.accountId!)}>{t("الحساب","Account")}</button>}

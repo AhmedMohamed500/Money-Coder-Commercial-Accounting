@@ -40,7 +40,9 @@ try {
     inputs("src/domain/" + domain + "/types.ts");
   }
   inputs("public-trial/assets", "public");
-  inputs("public/landing/light-v3-architecture.webp", "public/landing/light-v3-architecture.webp");
+  for (const asset of ["orange-enterprise-office", ...["retail", "services", "manufacturing", "contracting", "restaurants", "offices"].map(sector => "orange-sector-" + sector)]) {
+    inputs("public/landing/" + asset + ".webp", "public/landing/" + asset + ".webp");
+  }
 
   const runtimePackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   writeFileSync(join(stage, "package.json"), JSON.stringify({ private: true,

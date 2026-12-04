@@ -60,6 +60,10 @@ export function Glossary({ t }: { t: Translate }) {
   </details>;
 }
 
+export function TermHint({label,children}:{label:string;children:string}) {
+  return <details className="v3-term"><summary aria-label={label}><CircleHelp aria-hidden/></summary><span>{children}</span></details>;
+}
+
 export function Impact({ accounts, lines, t, posted = false, state, date }: {
   accounts: Account[]; lines: EditableLine[]; t: Translate; posted?: boolean; state?: Trial; date?: string;
 }) {

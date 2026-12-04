@@ -14,7 +14,7 @@ export function onForm(event: FormEvent<HTMLFormElement>, action: (data: FormDat
   action(new FormData(event.currentTarget));
 }
 const blank = (): EditableLine => ({ accountId: "", debit: "", credit: "" });
-export type DraftValues = { id?: string; source: "OPENING" | "MANUAL"; reference: string; date: string; memo: string; sourceDocumentId?: string; lines: EditableLine[] };
+export type DraftValues = { id?: string; source: "OPENING" | "MANUAL"; reference: string; date: string; memo: string; sourceDocumentId?: string; templateId?: string; lines: EditableLine[] };
 export const attachmentLabel = (kind: "invoice" | "receipt", t: Translate) => kind === "invoice" ? t("فاتورة عيّنة", "Sample invoice") : t("إيصال عيّنة", "Sample receipt");
 
 export function AccountEditor({ original, accounts, t, busy, save }: { original?: Account; accounts: Account[]; t: Translate; busy: boolean; save: (input: AccountInput) => void }) {
