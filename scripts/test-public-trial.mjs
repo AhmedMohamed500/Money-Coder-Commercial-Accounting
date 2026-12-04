@@ -8,6 +8,7 @@ import { defaultOutput, serveTrial } from "./public-trial-host.mjs";
 const output = process.argv[2] ? resolve(process.argv[2]) : defaultOutput;
 const evidence = resolve("test-artifacts/public-trial");
 const views = join(evidence, "after");
+const clarity = join(evidence, "clarity");
 const widths = [390, 768, 1280, 1440, 1920];
 const browserPath = [process.env.PUBLIC_TRIAL_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path => path && existsSync(path));
@@ -39,9 +40,40 @@ async function loadLandingImages(page){
   const images=page.locator(".v3-sectors img");
   for(const image of await images.all()){
     await image.scrollIntoViewIfNeeded();
-    assert.equal(await image.evaluate(element=>element.decode().then(()=>element.naturalWidth>0).catch(()=>false)),true);
+    assert.equal(await image.evaluate(element=>element.decode().then(()=>element.naturalWidth>=840).catch(()=>false)),true);
   }
   await page.evaluate(async()=>{await document.fonts.ready;window.scrollTo(0,0);});
+}
+async function checkHeroClarity(page) {
+  await page.evaluate(()=>document.fonts.ready.then(()=>true));
+  const measured=await page.evaluate(()=>{
+    const headline=document.querySelector(".v3-hero-copy h1");
+    const [first,second]=headline.children;
+    const inkBounds=(element)=>{
+      const range=document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+    const hasRasterLayer=(selector)=>{
+      for(let element=document.querySelector(selector); element; element=element.parentElement){
+        const style=getComputedStyle(element);
+        if(style.transform!=="none"||style.filter!=="none")return true;
+      }
+      return false;
+    };
+    return {
+      cssWidth:innerWidth,scale:devicePixelRatio,
+      headlineGap:Math.round((inkBounds(second).top-inkBounds(first).bottom)*10)/10,
+      lineHeights:[first.getBoundingClientRect().height,second.getBoundingClientRect().height],
+      typography:getComputedStyle(headline).letterSpacing,
+      rasterLayers:[".v3-laptop-screen",".v3-phone-screen"].filter(hasRasterLayer),
+    };
+  });
+  assert.ok(measured.headlineGap>=8,"Arabic headline rows need visual breathing room: "+JSON.stringify(measured));
+  assert.equal(measured.typography,"normal","Arabic glyphs should use natural tracking");
+  assert.deepEqual(measured.rasterLayers,[],"Device interface text must not be transformed or filtered");
+  assert.ok(Math.abs(measured.lineHeights[0]-measured.lineHeights[1])<1,"Both desktop headline clauses must stay on one line");
+  return measured;
 }
 async function selectLabel(element, match) {
   const options = await element.locator("option").evaluateAll(nodes => nodes.map(node => ({ label: node.label, value: node.value })));
@@ -112,8 +144,8 @@ async function create(page, name, preset, screenshot=false) {
   await button(page, "Create company").click();
   await visible(page.locator(".v2-breadcrumb").filter({hasText:name}));
 }
-async function context() {
-  const isolated = await browser.newContext({ viewport: { width: 1440, height: 920 }, acceptDownloads: true, serviceWorkers: "block" });
+async function context(options={}) {
+  const isolated = await browser.newContext({ viewport: { width: 1440, height: 920 }, acceptDownloads: true, serviceWorkers: "block", ...options });
   isolated.on("page", page => {
     page.setDefaultTimeout(8000);
     page.on("pageerror", error => pageErrors.push(error.message));
@@ -179,6 +211,7 @@ async function databaseState(page, seed) {
 
 try {
   await mkdir(views, { recursive: true });
+  await mkdir(clarity, { recursive: true });
   for (const path of ["/", "/trial", "/trial/", "/sample-invoice.svg", "/sample-receipt.svg"]) {
     const response = await fetch(origin + path);
     assert.equal(response.status, 200, path);
@@ -196,6 +229,13 @@ try {
   results.push("Static routes, security headers and server-route isolation");
 
   browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  const scaled=await context({viewport:{width:1481,height:750},deviceScaleFactor:1.25,reducedMotion:"reduce"});
+  const scaledPage=await scaled.newPage();
+  await scaledPage.goto(origin,{waitUntil:"networkidle"});
+  const clarityCheck=await checkHeroClarity(scaledPage);
+  await scaledPage.screenshot({path:join(clarity,"after-desktop-125-percent.png"),animations:"disabled"});
+  await scaled.close();
+  results.push("Arabic headline spacing and untransformed device screens at 125% desktop scale");
   const first = await context();
   const page = await first.newPage();
   const cta = page.getByRole("link", { name: "ابدأ مجانًا الآن", exact:true });
@@ -204,6 +244,11 @@ try {
   await loadLandingImages(page);
   for (const width of widths) {
     await fit(page, width);
+    if(width===390){
+      const table=page.locator(".v3-report-table");
+      assert.equal(await table.evaluate(element=>element.scrollWidth<=element.clientWidth),true,
+        "The mobile two-column report must show the full amounts");
+    }
     if (width === 390 || width === 1440) {
       await snap(page,width===1440?"01-landing":"01-mobile-landing");
     }
@@ -493,7 +538,7 @@ try {
     currency: "EGP", beforeReversal: { debit: "1150.37", credit: "1150.37", assets: "1110.25", liabilities: "0.00", equity: "1110.25", netProfit: "110.25" },
     afterReversal: { debit: "1150.37", credit: "1150.37", assets: "1150.37", liabilities: "0.00", equity: "1150.37", netProfit: "150.37" },
   };
-  const audit = { results, reconciliation, widths, network: { requestCount, paths: [...paths].sort(), outsideOriginOrUserData: undesired }, pageErrors };
+  const audit = { results, reconciliation, widths, clarity:clarityCheck, network: { requestCount, paths: [...paths].sort(), outsideOriginOrUserData: undesired }, pageErrors };
   await writeFile(join(evidence, "browser-results.json"), JSON.stringify(audit, null, 2) + "\n");
   console.log(JSON.stringify(audit, null, 2));
 } catch (error) {

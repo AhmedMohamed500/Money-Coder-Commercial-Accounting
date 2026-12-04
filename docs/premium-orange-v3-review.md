@@ -2,6 +2,21 @@
 
 حالة الإصدار **GO**. [صفحة V3 العامة](https://money-coder-public-trial-v3.vercel.app/) · [مساحة المحاسبة](https://money-coder-public-trial-v3.vercel.app/trial) · [صفحة V2 العامة](https://money-coder-public-trial-v2.vercel.app/).
 
+## تحديث وضوح الصفحة الرئيسية
+
+- خُفف وزن العنوان العربي، واستُخدم تباعد الحروف الطبيعي، وأضيف فصل رأسي بين السطرين. قياس Chromium عند عرض 1481 بكسل وتكبير 125% أعطى فجوة 14.7 بكسل بين حدود النص.
+- واجهتا اللابتوب والموبايل تُعرضان كعناصر HTML مستقيمة، بأرقام أكبر وألوان أعلى تباينًا. تأثيرات الظلال مقتصرة على الإطار.
+- استُبدلت خلفية المكتب بصورة أعلى وضوحًا بدقة 1942×809، ورُفعت صور القطاعات إلى 840×450. الملف المستخدم هو `public/landing/orange-enterprise-office-clear.webp`.
+- معاينة التقارير ذات العمودين على الموبايل تعرض المبلغ كاملًا وتسمح لأسماء الحسابات الطويلة بالالتفاف. ظل التمرير متاحًا في التقارير الأوسع.
+- لقطتا المقارنة في `test-artifacts/public-trial/clarity`. اختبار الوضوح جزء من فحص الحزمة المبنية.
+
+<details>
+<summary>طلب توليد الخلفية المحدثة باستخدام ImageGen</summary>
+
+> Create a crisp photorealistic ultra-wide 2.4:1 website background for an already-designed orange and charcoal accounting platform. Only show a sophisticated light office room and a pale warm gray matte desk surface across the bottom 17%, ready for HTML laptop and phone mockups to sit on it. Soft neutral daylight. The center and right 62% are a seamless very light warm-gray painted wall, clean and still enough for dark Arabic headline overlaid in code. The far left has a modest modern desk lamp and a small architectural plant, both in focus with sharp edges and finely resolved texture. Deep depth of field, editorial architectural photography with a stopped-down lens, clear fine details, even exposure, no bokeh, no smudging, no lens haze, no heavy black objects, no high-contrast detail in the headline area. Empty desk above the tabletop edge in the center-left, leave devices to frontend code. No text, no logos, no screen, no devices, no people.
+
+</details>
+
 ## بيانات النشر
 
 - الفرع `codex/premium-orange-enterprise-v3`، ونسخة التطبيق `6cc44457697d966e4c180b5bf7552e5a52c777c4`. الإصدار مبني على آخر وثائق V2 ‏`c4e1b512e81a05df5f14458edf063aa95dbef664`.

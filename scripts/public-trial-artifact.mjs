@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 
 const pages = /^(?:index|trial|404)\.html$/;
 const staticAsset = /^_next\/static\/[\w/$.-]+\.(?:js|css|woff2?|png|webp|svg)$/;
-const samples = /^(?:landing\/(?:light-v3-architecture|orange-enterprise-office|orange-sector-(?:retail|services|manufacturing|contracting|restaurants|offices))\.webp|sample-(?:receipt|invoice)\.svg)$/;
+const samples = /^(?:landing\/(?:light-v3-architecture|orange-enterprise-office(?:-clear)?|orange-sector-(?:retail|services|manufacturing|contracting|restaurants|offices))\.webp|sample-(?:receipt|invoice)\.svg)$/;
 const appServerMarkers = /(?:DATABASE_URL|DIRECT_URL|NEON_API_KEY|VERCEL_TOKEN|PrismaClient|\/api\/auth\/|\/api\/guardian\/|postgres(?:ql)?:\/\/|\.vercel\.app\/api\/)/;
 const resolvers = [["^/$", "/index.html"], ["^/trial/?$", "/trial.html"]];
 

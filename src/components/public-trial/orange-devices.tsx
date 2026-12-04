@@ -42,7 +42,7 @@ export function DevicePreview({metrics,monthly}:{metrics:readonly(readonly[strin
           <div className="v3-device-content">
             <div className="v3-device-bar"><Menu/><span>شركة النور التجريبية</span><Search/><Bell/></div>
             <h2>مرحبًا في Money Coder</h2>
-            <Numbers metrics={[["إجمالي الإيرادات",sales],["إجمالي المصروفات",costs],["صافي الربح",profit]]} format={value=>money.format(value/100)}/>
+            <Numbers metrics={[["الإيرادات",sales],["المصروفات",costs],["صافي الربح",profit]]} format={value=>money.format(value/100)}/>
             <div className="v3-device-analytics">
               <div className="v3-device-chart"><h3>الأداء المالي</h3>
                 <div className="v3-device-plot"><span className="v3-area" style={{clipPath:"polygon("+chart.join(",")+",100% 100%,0% 100%)"}}/>

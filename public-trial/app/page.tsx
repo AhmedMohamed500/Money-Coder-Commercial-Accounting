@@ -96,7 +96,7 @@ export default function Landing() {
     </section>
     <section id="solutions" className="v3-sectors v3-wrap" aria-labelledby="v3-sectors-title" data-v3-reveal>
       <header className="v3-section-title"><h2 id="v3-sectors-title">تجربة تناسب طبيعة نشاطك</h2><p>قوالب محاسبية عامة تتكيّف مع النشاط اللي تختاره عند إعداد الشركة.</p></header>
-      <div>{sectors.map(([key,title,copy])=><article key={key}><Image src={"/landing/orange-sector-"+key+".webp"} alt="" width={560} height={300} unoptimized/><div><h3>{title}</h3><p>{copy}</p></div></article>)}</div>
+      <div>{sectors.map(([key,title,copy])=><article key={key}><Image src={"/landing/orange-sector-"+key+".webp"} alt="" width={840} height={450} unoptimized/><div><h3>{title}</h3><p>{copy}</p></div></article>)}</div>
     </section>
     <section className="v3-closing v3-wrap" aria-labelledby="v3-closing-title" data-v3-reveal>
       <div className="v3-tile-icon"><Database aria-hidden/></div>

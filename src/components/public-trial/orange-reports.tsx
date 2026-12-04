@@ -43,7 +43,7 @@ export function ReportShowcase({reports}:{reports:Record<ReportView,Report>}){
         <p>{current[2]}</p><p className="v3-report-date">شركة النور التجريبية · {rangeLabel}</p>
         <a className="v3-btn v3-btn-primary" href={"/trial#report-"+selected}>افتح التقرير في التجربة <ArrowLeft aria-hidden/></a>
       </div>
-      <div className="v3-report-table" tabIndex={0} role="region" aria-label={"جدول معاينة "+current[1]}>
+      <div className="v3-report-table" data-columns={report.columns.length} tabIndex={0} role="region" aria-label={"جدول معاينة "+current[1]}>
         <table><caption className="v3-visually-hidden">{current[1]} بالجنيه المصري</caption>
           <thead><tr>{report.columns.map(([ar],index)=><th scope="col" key={index}>{ar}</th>)}</tr></thead>
           <tbody>{report.rows.map((row,index)=><tr key={index}>{row.cells.map((cell,i)=><td key={i} dir={typeof cell==="number"?"ltr":undefined}>{fmt(cell)}</td>)}</tr>)}</tbody>
