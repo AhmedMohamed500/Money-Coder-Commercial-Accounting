@@ -1,6 +1,14 @@
-# Money Coder Premium Orange Enterprise V3 — تقرير مراجعة الإصدار
+# Money Coder Premium Orange Enterprise V3 — تقرير الإصدار
 
-مرشح إصدار محلي من الفرع `codex/premium-orange-enterprise-v3` على أساس آخر وثائق V2 ‏`c4e1b512e81a05df5f14458edf063aa95dbef664`. [رابط V2 المنشور](https://money-coder-public-trial-v2.vercel.app/) ظل مرجع المقارنة. النشر العام ورفع الفرع ينتظران موافقة صريحة على هذا المرشح.
+حالة الإصدار **GO**. [صفحة V3 العامة](https://money-coder-public-trial-v3.vercel.app/) · [مساحة المحاسبة](https://money-coder-public-trial-v3.vercel.app/trial) · [صفحة V2 العامة](https://money-coder-public-trial-v2.vercel.app/).
+
+## بيانات النشر
+
+- الفرع `codex/premium-orange-enterprise-v3`، ونسخة التطبيق `6cc44457697d966e4c180b5bf7552e5a52c777c4`. الإصدار مبني على آخر وثائق V2 ‏`c4e1b512e81a05df5f14458edf063aa95dbef664`.
+- نُشرت الحزمة مسبقة البناء بعد تحقق SHA-256 لكل الملفات الـ41. المشروع مستقل على خطة Hobby، بمعرّف `prj_O9VRc83z1JSEoBC8v76ea8msgYqa`، ومعرّف النشر `dpl_5t621NYzTpmQdazqzpJgtFrpc6kS`. [تفاصيل النشر](https://vercel.com/ahmed-mohameds-projects-c51bc2cc/money-coder-public-trial-v3/5t621NYzTpmQdazqzpJgtFrpc6kS)
+- الاختبار العام فتح الصفحة ومساحة العمل بحالة HTTP 200 من غير تسجيل دخول. مسارات الديمو القديم والمصادقة وملف البيئة أعادت HTTP 404.
+- على عرض 390 بكسل، فتحت قائمة الدخل بصافي ربح 566,200.00 جنيه من نفس العينة المعروضة في الصفحة. بعد ترحيل بيع افتراضي بقيمة 75.25 جنيه وإعادة التحميل، تطابقت الأصول وحقوق الملكية عند 746,275.25 جنيه. سجل الفحص 36 طلبًا إلى نفس الأصل، وصفر طلبات خارجية أو محملة بمدخلات محاسبية، وصفر أخطاء JavaScript.
+- نطاق V3 منفصل، وبيانات التجربة المحلية موزعة حسب نطاق الموقع. ظل رابط V2 يقدم النسخة المنشورة الخاصة به.
 
 ## التصميم قبل وبعد
 
