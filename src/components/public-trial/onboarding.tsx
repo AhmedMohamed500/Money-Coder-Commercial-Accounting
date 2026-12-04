@@ -46,8 +46,8 @@ export function CompanyWizard({ draft, t, busy, store, create, close }: { draft?
     }}>
       {step === 0 && <><label>{t("اسم الشركة التجريبية","Example company name")}<input value={model.name} onChange={event=>set({name:event.target.value})} required maxLength={80} autoComplete="off" /></label>
         <p>{t("استخدم اسمًا افتراضيًا، مثل شركة النور للتدريب.","Use a fictional name, such as Al Nour Practice Company.")}</p></>}
-      {step === 1 && <><fieldset className="v2-choice-grid"><legend>{t("اختار مجال النشاط","Choose the business activity")}</legend>
-        {Object.entries(activities).map(([key,label]) => <label key={key} data-selected={model.activity===key}><input type="radio" name="guided-activity" checked={model.activity===key} onChange={()=>set({activity:key as Activity})}/>{localized(t,label)}</label>)}</fieldset>
+      {step === 1 && <><fieldset className="v2-choice-grid v2-choice-grid--activities"><legend>{t("اختار مجال النشاط","Choose the business activity")}</legend>
+        {Object.entries(activities).map(([key,label]) => <label key={key} data-selected={model.activity===key}><input type="radio" name="guided-activity" checked={model.activity===key} onChange={()=>set({activity:key as Activity})}/><span>{localized(t,label)}</span></label>)}</fieldset>
         <p>{t("الاختيار يخصّص الدليل والأمثلة المحاسبية العامة. تسعير المخزون وتكاليف التصنيع غير متاحة هنا.","This choice tailors the general chart and examples. Inventory valuation and manufacturing costing are unavailable.")}</p></>}
       {step === 2 && <div className="trial-fields">
         <label>{t("السنة المالية","Financial year")}<input type="number" min="2000" max="2099" required value={model.year} onChange={event=>{

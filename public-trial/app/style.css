@@ -28,7 +28,7 @@ button, .landing-action {
 }
 button:hover { filter: brightness(1.12); }
 button:disabled { opacity: .55; cursor: default; }
-input:not([type="checkbox"]), select {
+input:not([type="checkbox"]):not([type="radio"]), select {
   width: 100%; min-height: 44px; min-width: 0; border: 1px solid #aebdd2; border-radius: 8px;
   padding: .45rem .65rem; background: white; color: var(--ink);
 }
@@ -76,6 +76,20 @@ fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 9px; padd
 .trial-check { display: flex; min-height: 44px; align-items: center; gap: .4rem; }
 .trial-line { display: grid; grid-template-columns: minmax(115px, 2fr) repeat(2, minmax(80px, 1fr)) auto; gap: .55rem; align-items: end; }
 .trial-entry, .trial-lines { display: grid; gap: .8rem; }
+.trial-entry[data-opening] { container: opening-entry / inline-size; }
+.trial-entry[data-opening] .trial-line { margin: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.trial-entry[data-opening] .trial-line > label:first-of-type { grid-column: 1 / -1; }
+.trial-entry[data-opening] .trial-line > label { min-inline-size: 0; }
+.trial-entry[data-opening] .trial-line > button { grid-column: 1 / -1; justify-self: start; }
+@container opening-entry (min-width: 20rem) {
+  .trial-entry[data-opening] .trial-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container opening-entry (min-width: 42rem) {
+  .trial-entry[data-opening] .trial-fields { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .trial-entry[data-opening] .trial-lines { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .trial-entry[data-opening] .trial-line { grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); }
+  .trial-entry[data-opening] .trial-line > label:first-of-type { grid-column: auto; }
+}
 .trial-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: .6rem; }
 .trial-metrics div { background: var(--wash); border-radius: 9px; padding: .7rem .85rem; display: grid; }
 .trial-metrics span, .trial-list small, .trial-empty { color: var(--muted); font-size: .89rem; }

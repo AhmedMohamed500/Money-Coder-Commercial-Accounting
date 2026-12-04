@@ -75,6 +75,65 @@ async function checkHeroClarity(page) {
   assert.ok(Math.abs(measured.lineHeights[0]-measured.lineHeights[1])<1,"Both desktop headline clauses must stay on one line");
   return measured;
 }
+async function checkChoices(page, columns) {
+  const cards = page.locator(".v2-choice-grid > label");
+  await visible(cards.first());
+  assert.deepEqual(await cards.evaluateAll(labels => {
+    const rows = new Map();
+    for (const label of labels) {
+      const card = label.getBoundingClientRect();
+      const radio = label.querySelector("input").getBoundingClientRect();
+      const text = label.querySelector("span").getBoundingClientRect();
+      const inside = [radio, text].every(rect => rect.left >= card.left && rect.right <= card.right &&
+        rect.top >= card.top && rect.bottom <= card.bottom);
+      if (!inside || radio.width < 16 || radio.width > 24 || radio.left < text.right || Math.abs(radio.top - text.top) > 8) {
+        throw new Error("Misaligned RTL choice: " + label.innerText);
+      }
+      rows.set(card.top, (rows.get(card.top) ?? 0) + 1);
+    }
+    return [...rows.values()];
+  }), columns);
+}
+async function checkOnboardingLayout(page, desktop, capture) {
+  await page.goto(origin + "/trial");
+  await button(page, "إعداد شركة جديدة").click();
+  await page.getByLabel("اسم الشركة التجريبية").fill("شركة اختبار تنسيق النماذج");
+  await button(page, "متابعة").click();
+  await checkChoices(page, desktop ? [4, 3] : [2, 2, 2, 1]);
+  await page.locator(".v2-choice-grid label span").filter({ hasText: /^الخدمات$/ }).click();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await page.getByRole("radio", { name: "التصنيع", exact: true }).isChecked(), true);
+  await capture("01-activity");
+  await button(page, "متابعة").click();
+  await button(page, "متابعة").click();
+  await checkChoices(page, [2]);
+  await capture("02-chart");
+  await button(page, "متابعة").click();
+  await checkChoices(page, [2]);
+  await page.getByRole("radio", { name: /^أدخلها بقيد افتتاحي/ }).check();
+  await button(page, "متابعة").click();
+  await button(page, "إنشاء الشركة").click();
+  const lines = page.locator(".trial-entry[data-opening] .trial-line");
+  await visible(lines.last());
+  const fields = await page.locator(".trial-entry[data-opening] .trial-fields label").evaluateAll(labels =>
+    labels.map(label => label.getBoundingClientRect().top));
+  assert.equal(fields[0], fields[1]);
+  assert.equal(fields[2], fields[3]);
+  assert.equal(desktop, fields[0] === fields[2], "Opening metadata must fit one row on desktop and two on mobile");
+  const [first, second] = await lines.evaluateAll(cards => cards.map(card => {
+    const pos = node => { const { left, right, top } = node.getBoundingClientRect(); return { left, right, top }; };
+    return { ...pos(card), labels: [...card.querySelectorAll("label")].map(pos) };
+  }));
+  assert.equal(desktop, Math.abs(first.top - second.top) < 1, "Opening line cards must fit their container: " + JSON.stringify([first, second]));
+  if (desktop) assert.ok(first.left >= second.right, "Opening lines must follow RTL order");
+  for (const { labels: [account, debit, credit] } of [first, second]) {
+    assert.equal(debit.top, credit.top, "Debit and credit must share a row");
+    assert.equal(desktop, account.top === debit.top);
+    assert.ok(debit.left >= credit.right, "Debit and credit must not overlap");
+  }
+  await fit(page, page.viewportSize().width);
+  await capture("03-opening");
+}
 async function selectLabel(element, match) {
   const options = await element.locator("option").evaluateAll(nodes => nodes.map(node => ({ label: node.label, value: node.value })));
   const option = options.find(item => match.test(item.label));
@@ -236,6 +295,19 @@ try {
   await scaledPage.screenshot({path:join(clarity,"after-desktop-125-percent.png"),animations:"disabled"});
   await scaled.close();
   results.push("Arabic headline spacing and untransformed device screens at 125% desktop scale");
+  const onboardingEvidence = join(evidence, "onboarding-layout");
+  await mkdir(onboardingEvidence, { recursive: true });
+  for (const [width, scale] of [[1310, 1.25], [390, 1]]) {
+    const layout = await context({ viewport: { width, height: 920 }, deviceScaleFactor: scale, reducedMotion: "reduce" });
+    const layoutPage = await layout.newPage();
+    const desktop = width > 1000;
+    await checkOnboardingLayout(layoutPage, desktop, name => layoutPage.screenshot({
+      path: join(onboardingEvidence, name + (desktop ? "-desktop-125.png" : "-mobile.png")),
+      fullPage: true, animations: "disabled",
+    }));
+    await layout.close();
+  }
+  results.push("RTL onboarding cards and opening journal geometry at 1310px / 125% and 390px; native arrow-key selection");
   const first = await context();
   const page = await first.newPage();
   const cta = page.getByRole("link", { name: "ابدأ مجانًا الآن", exact:true });

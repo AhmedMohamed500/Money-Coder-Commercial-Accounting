@@ -56,7 +56,7 @@ export function DraftEditor({ opening, original, accounts, documents, company, b
   function edit(index: number, field: keyof EditableLine, text: string) {
     const next=lines.map((line,i)=>i===index ? {...line,[field]:text} : line);setLines(next);explain?.(next);
   }
-  return <form className="trial-entry" onSubmit={event => onForm(event, form => save({
+  return <form className="trial-entry" data-opening={opening || undefined} onSubmit={event => onForm(event, form => save({
     id: original?.id, source: opening ? "OPENING" : "MANUAL", reference: value(form, "reference"), date: opening ? company.openingDate : value(form, "date"),
     memo: value(form, "description"), lines, sourceDocumentId: value(form, "document") || undefined,
   }))}>
