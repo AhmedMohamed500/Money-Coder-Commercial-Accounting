@@ -1,6 +1,13 @@
-# Guided Accounting Experience V2 — تقرير المراجعة المحلية
+# Guided Accounting Experience V2 — تقرير الإصدار
 
-الفرع `codex/guided-accounting-experience-v2` متفرع من إصدار وثائق V1 ‏`13c0e1e0be39fba61824b0fb97ddb31bf51f4810`. حالة المرشح **GO للمراجعة المحلية**. النشر العام ينتظر الموافقة على التصميم. النسخة المنشورة التي تمت مراجعتها هي [Public Accounting Sandbox V1](https://money-coder-public-trial.vercel.app/).
+الفرع `codex/guided-accounting-experience-v2` متفرع من إصدار وثائق V1 ‏`13c0e1e0be39fba61824b0fb97ddb31bf51f4810`. حالة الإصدار **GO**. [نسخة V2 العامة](https://money-coder-public-trial-v2.vercel.app/) · [مساحة المحاسبة](https://money-coder-public-trial-v2.vercel.app/trial) · [نسخة V1 العامة](https://money-coder-public-trial.vercel.app/).
+
+## النشر والتحقق المباشر
+
+- تم نشر Commit التطبيق `fb584a49debf430467a3a552a6770fc84c659c14` من حزمة مسبقة البناء بعد التحقق من بصمات SHA-256 للملفات الثلاثين. مشروع Vercel المستقل `money-coder-public-trial-v2` بمعرّف `prj_0Tm4rEgbB3gp77YE0PMgZtWAHUsv`. [تفاصيل النشر](https://vercel.com/ahmed-mohameds-projects-c51bc2cc/money-coder-public-trial-v2/9sa75nP2nx2BAFmNUm8VSdwd6Upa)
+- فتح المساران `/` و`/trial` بحالة 200 من غير حساب أو تجاوز حماية. أعادت مسارات الديمو والمصادقة وملف البيئة حالات 404.
+- في متصفح جديد بعرض 390 بكسل، استمر اختيار الوضع بعد التحديث، ونجح ترحيل بيع افتراضي بمبلغ 70.11 جنيه. بعد إعادة التحميل تطابقت الأصول وحقوق الملكية عند 11,020.11 جنيه. سجّل الفحص 32 طلبًا من نفس الأصل، بدون طلب خارجي أو إرسال لبيانات الإدخال.
+- ظل رابط V1 يقدم واجهة V1 المنشورة. بيانات المتصفح تتبع نطاق الموقع، لذلك النطاق الجديد يبدأ بتجربة مستقلة لزوّار V1.
 
 ## قبل وبعد
 
@@ -72,4 +79,4 @@ npm run serve:public-trial
 - `scripts/test-public-trial.mjs` لاختبارات الحزمة واللقطات وتوافق V1، و`tests/public-trial-guidance.test.ts` لاختبارات القوالب والمطابقة.
 - `vercel.json` لتعطيل النشر التلقائي للفرع إذا رُفع مستقبلًا ضمن إجراء معتمد.
 
-لا يوجد نشر أو رفع فرع أو دمج في هذه المرحلة. إعدادات الإنتاج وNeon والديمو المحمي والـPilot خارج نطاق التغييرات.
+نُشر V2 على مشروعه المستقل، والفرع مخصص للمراجعة على GitHub بدون دمج. إعدادات الإنتاج وNeon والديمو المحمي والـPilot خارج نطاق التغييرات.
