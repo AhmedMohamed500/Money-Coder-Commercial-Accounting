@@ -8,7 +8,8 @@
       "codex/client-delivery-acceleration": false,
       "codex/premium-landing-v2": false,
       "codex/landing-page-light-premium-v3": false,
-      "codex/public-accounting-sandbox-v1": false
+      "codex/public-accounting-sandbox-v1": false,
+      "codex/guided-accounting-experience-v2": false
     }
   }
 }

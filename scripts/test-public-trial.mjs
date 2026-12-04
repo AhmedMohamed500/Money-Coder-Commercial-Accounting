@@ -7,6 +7,8 @@ import { defaultOutput, serveTrial } from "./public-trial-host.mjs";
 
 const output = process.argv[2] ? resolve(process.argv[2]) : defaultOutput;
 const evidence = resolve("test-artifacts/public-trial");
+const views = join(evidence, "after");
+const widths = [390, 768, 1280, 1440, 1920];
 const browserPath = [process.env.PUBLIC_TRIAL_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path => path && existsSync(path));
 const cash = /^100 ·/;
@@ -27,21 +29,35 @@ let browser;
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 async function visible(locator) { await locator.waitFor({ state: "visible" }); }
 async function saved(page) { await visible(page.getByText("Saved on this device.", { exact: true })); }
+async function nav(page, name) {
+  const item=page.locator("#workspace-nav").getByRole("button",{name,exact:true});
+  if (page.viewportSize().width<=1000) await button(page,"Menu").click();
+  await item.click();
+}
+async function snap(page,name) { await page.screenshot({path:join(views,name+".png"),fullPage:true,animations:"disabled"}); }
 async function selectLabel(element, match) {
   const options = await element.locator("option").evaluateAll(nodes => nodes.map(node => ({ label: node.label, value: node.value })));
   const option = options.find(item => match.test(item.label));
   assert.ok(option, "Missing option " + match + " in " + options.map(item => item.label).join(", "));
   await element.selectOption(option.value);
 }
-async function template(page, kind, reference, description, amount, debit, credit) {
-  await button(page, "Quick transaction").click();
-  await page.getByLabel("Transaction type").selectOption(kind);
+async function template(page, kind, reference, description, amount, debit, credit, attachment, capture=false) {
+  await nav(page,"Financial operations");
+  await button(page,kind).click();
   await page.getByLabel("Transaction reference").fill(reference);
   await page.getByLabel("Transaction description").fill(description);
   await page.getByLabel("Amount (EGP)").fill(amount);
-  await selectLabel(page.locator("select[name=debitAccount]"), debit);
-  await selectLabel(page.locator("select[name=creditAccount]"), credit);
-  await button(page, "Create transaction draft").click();
+  await selectLabel(page.getByLabel("Debit account"), debit);
+  await selectLabel(page.getByLabel("Credit account"), credit);
+  if (attachment) await selectLabel(page.getByLabel("Sample attachment"),attachment);
+  await visible(page.getByText("Projected posting impact",{exact:true}));
+  assert.match(await page.locator(".v2-impact").innerText(),new RegExp(amount.replace(".","\\.")));
+  assert.match(await page.locator(".v2-guide-body .v2-callout").innerText(),new RegExp(amount.replace(".","\\.")));
+  await button(page, "Preview journal").click();
+  await visible(page.getByRole("heading",{name:"Journal preview before saving"}));
+  assert.equal((await databaseState(page)).journals.some(entry=>entry.reference===reference),false);
+  if(capture) await snap(page,"08-guided-transaction");
+  await button(page,"Confirm and save draft").click();
   await visible(page.locator("[data-entry=detail]").getByRole("heading", { name: reference + " · Draft" }));
 }
 async function journal(page, { reference, description, debit, credit, debitValue, creditValue, date, attachment }) {
@@ -64,18 +80,34 @@ async function approval(page) {
 async function post(page, reference) {
   await approval(page);
   await button(page, "Post entry").click();
+  await button(page,"Confirm posting").click();
   await visible(page.locator("[data-entry=detail]").getByRole("heading", { name: reference ? reference + " · Posted" : /REV-.* · Posted/ }));
 }
-async function create(page, name, preset) {
+async function create(page, name, preset, screenshot=false) {
   await page.getByLabel("Example company name").fill(name);
-  await page.getByLabel("Activity", { exact: true }).fill("Fictional services");
-  if (preset) await page.getByLabel("Include a sample chart of accounts").check();
+  await button(page,"Continue").click();
+  await page.getByRole("radio",{name:"Services",exact:true}).check();
+  if(screenshot) {
+    await snap(page,"03-onboarding");
+    await button(page,"Save and continue later").click();
+    await saved(page);
+    await page.reload();
+    await button(page,"Continue company setup").click();
+    assert.equal(await page.getByRole("radio",{name:"Services",exact:true}).isChecked(),true);
+  }
+  await button(page,"Continue").click();
+  await page.getByRole("spinbutton",{name:"Financial year"}).fill("2026");
+  await button(page,"Continue").click();
+  if (!preset) await page.getByRole("radio",{name:/Blank chart/}).check();
+  await button(page,"Continue").click();
+  await button(page,"Continue").click();
   await button(page, "Create company").click();
-  await visible(page.getByRole("heading", { name, exact: true }));
+  await visible(page.locator(".v2-breadcrumb").filter({hasText:name}));
 }
 async function context() {
   const isolated = await browser.newContext({ viewport: { width: 1440, height: 920 }, acceptDownloads: true, serviceWorkers: "block" });
   isolated.on("page", page => {
+    page.setDefaultTimeout(8000);
     page.on("pageerror", error => pageErrors.push(error.message));
     page.on("console", entry => { if (entry.type() === "error" && /content security policy|hydration/i.test(entry.text())) pageErrors.push(entry.text()); });
     page.on("websocket", socket => undesired.push("WebSocket " + socket.url()));
@@ -101,8 +133,44 @@ async function metric(page, name, amount) {
   assert.equal(await metric.locator("strong").textContent(), amount);
 }
 
+function legacyTrial() {
+  const organizationId="v1-company";
+  const date="2026-01-01";
+  const account=(id,code,name,type,normalBalance,statementGroup)=>({id,organizationId,code,name,type,normalBalance,statementGroup,
+    level:0,contra:false,statementSign:1,postingAllowed:true,active:true,openingBalanceMinor:0});
+  return {
+    version:1, revision:21, companyId:organizationId, locale:"en",
+    companies:[{id:organizationId,name:"V1 Example",activity:"Fictional services",year:2026,openingDate:date,currency:"EGP"}],
+    accounts:[account("v1-cash","100","النقدية / Cash","ASSET","DEBIT","CURRENT_ASSET"),
+      account("v1-capital","300","رأس المال / Capital","EQUITY","CREDIT","EQUITY")],
+    financialPeriods:[{id:"v1-jan",organizationId,name:"2026-01",startsAt:date,endsAt:"2026-01-31",status:"OPEN",reopeningRequiresApproval:true}],
+    documents:[{id:"v1-invoice",organizationId,kind:"invoice",createdAt:date+"T00:00:00.000Z"}],
+    history:[{id:"v1-event",organizationId,entryId:"v1-open",action:"POSTED",at:date+"T00:00:00.000Z"}],
+    acknowledgements:[{organizationId,entryId:"v1-open",rule:"BALANCE",revision:1}],
+    journals:[{id:"v1-open",organizationId,periodId:"v1-jan",reference:"V1-POSTED",memo:"Existing trial",source:"OPENING",status:"POSTED",date,
+      revision:4,createdAt:date+"T00:00:00.000Z",postedAt:date+"T00:00:00.000Z",createdByRole:"COMPANY_ACCOUNTANT",sourceDocumentId:"v1-invoice",
+      lines:[{id:"v1-debit",accountId:"v1-cash",description:"",debitMinor:98765,creditMinor:0},
+        {id:"v1-credit",accountId:"v1-capital",description:"",debitMinor:0,creditMinor:98765}]}],
+  };
+}
+
+async function databaseState(page, seed) {
+  return page.evaluate(model=>new Promise((done,fail)=>{
+    const open=indexedDB.open("money-coder-public-trial-v1",1);
+    open.onerror=()=>fail(open.error);
+    open.onsuccess=()=>{
+      const db=open.result;
+      const tx=db.transaction("trial",model?"readwrite":"readonly");
+      const table=tx.objectStore("trial");
+      const request=model?table.put(model,"state"):table.get("state");
+      tx.onabort=()=>fail(tx.error);
+      tx.oncomplete=()=>{db.close();done(request.result);};
+    };
+  }),seed);
+}
+
 try {
-  await mkdir(evidence, { recursive: true });
+  await mkdir(views, { recursive: true });
   for (const path of ["/", "/trial", "/trial/", "/sample-invoice.svg", "/sample-receipt.svg"]) {
     const response = await fetch(origin + path);
     assert.equal(response.status, 200, path);
@@ -122,68 +190,89 @@ try {
   browser = await chromium.launch({ executablePath: browserPath, headless: true });
   const first = await context();
   const page = await first.newPage();
-  const cta = page.getByRole("link", { name: "ابدأ تجربتك المحاسبية مجانًا" });
+  const cta = page.getByRole("link", { name: "ابدأ تجربتك المحاسبية", exact:true }).first();
   await page.goto(origin);
   await cta.waitFor();
-  for (const width of [390, 768, 1440, 1920]) {
+  for (const width of widths) {
     await fit(page, width);
     if (width === 390 || width === 1440) {
-      await page.screenshot({ path: join(evidence, "landing-" + width + ".png"), fullPage: true });
+      await snap(page,width===1440?"01-landing":"01-mobile-landing");
     }
   }
   await page.setViewportSize({ width: 1440, height: 920 });
+  await button(page,"بعد المصروف").click();
+  await visible(page.locator(".v2-preview-amounts").getByText("1100.00",{exact:true}));
   await cta.click();
   await visible(button(page, "ابدأ تجربة سريعة"));
+  await snap(page,"02-trial-entry");
   await button(page, "English").click();
   await button(page, "Set up a new company").click();
-  await create(page, companyA, true);
+  await create(page, companyA, true,true);
+  await nav(page,"Dashboard");
+  await snap(page,"04-guided-dashboard");
+  await button(page,"Professional mode").click();
+  await saved(page);
+  await snap(page,"05-professional-dashboard");
+  await page.reload();
+  await visible(page.getByRole("heading",{name:companyA,exact:true}));
+  assert.equal(await button(page,"Professional mode").getAttribute("aria-pressed"),"true");
+  await button(page,"Guided mode").click();
+  await saved(page);
   results.push("Empty visitor, Arabic landing, English trial and first local company");
 
-  await button(page, "Chart of accounts").click();
-  await page.getByLabel("Account code").fill("160");
+  await nav(page,"Chart of accounts");
+  await button(page,"New account").click();
+  await page.getByLabel("Account code").fill("170");
   await page.getByLabel("Account name").fill("Example asset group");
   await page.getByLabel("Non-posting group").check();
   await button(page, "Add account").click();
-  await visible(page.locator(".trial-list").getByText("160 · Example asset group"));
+  await visible(button(page,"170 · Example asset group"));
+  await button(page,"New account").click();
   await page.getByLabel("Account code").fill("161");
   await page.getByLabel("Account name").fill("Example contra asset");
   await page.getByLabel("Normal side").selectOption("CREDIT");
-  await selectLabel(page.getByLabel("Parent group"), /^160 ·/);
+  await selectLabel(page.getByLabel("Parent group"), /^170 ·/);
   await page.getByLabel("Non-posting group").uncheck();
   await button(page, "Add account").click();
-  await visible(page.locator(".trial-list").getByText("161 · Example contra asset"));
+  await visible(button(page,"161 · Example contra asset"));
+  await page.getByRole("button",{name:"Toggle account 170"}).click();
+  assert.equal(await button(page,"161 · Example contra asset").count(),0);
+  await page.getByRole("button",{name:"Toggle account 170"}).click();
+  await snap(page,"06-chart-of-accounts");
   await page.getByLabel("Search by code or name").fill("161");
-  assert.equal(await page.locator(".trial-list li").count(), 1);
+  assert.equal(await page.locator(".v2-accounts tbody tr").count(), 1);
+  await button(page,"161 · Example contra asset").click();
   await button(page, "Edit").click();
   await page.getByRole("checkbox", { name: "Active", exact: true }).uncheck();
   await button(page, "Save account").click();
-  await visible(page.getByText("Assets · Inactive · Posting"));
+  await visible(page.locator(".v2-accounts tbody").getByText("Inactive",{exact:true}));
   results.push("Hierarchical chart, contra account, search, edit and deactivate");
 
-  await button(page, "Sample documents").click();
+  await nav(page, "Sample documents");
   await button(page, "Add Sample invoice").click();
   await visible(page.getByRole("link", { name: "Sample invoice" }));
   assert.equal(await page.locator('input[type="file"]').count(), 0);
-  await button(page, "Entries and transactions").click();
-  await button(page, "Opening entry").click();
+  await nav(page,"Opening balances");
   await journal(page, { reference: "TR-OPEN", description: "Fictional opening", debit: cash, credit: capital, debitValue: "1000.00", creditValue: "1000.00" });
   await post(page, "TR-OPEN");
 
-  await template(page, "sale", "TR-SALE", "SYNTHETIC-LEDGER-N4D7", "150.37", cash, sales);
-  await selectLabel(page.getByLabel("Sample attachment"), /^Sample invoice/);
-  await button(page, "Save draft").click();
-  await saved(page);
+  await nav(page,"Financial operations");
+  await snap(page,"07-operations-center");
+  await template(page, "Cash sale", "TR-SALE", "SYNTHETIC-LEDGER-N4D7", "150.37", cash, sales, /^Sample invoice/,true);
   await approval(page);
 
   const duplicate = await first.newPage();
   await duplicate.addInitScript(() => { window.BroadcastChannel = undefined; });
   await duplicate.goto(origin + "/trial");
-  await button(duplicate, "Entries and transactions").click();
+  await nav(duplicate,"Journal entries");
   await duplicate.getByRole("button", { name: /^TR-SALE ·/ }).click();
   await visible(button(duplicate, "Post entry"));
   await button(page, "Post entry").click();
+  await snap(page,"09-journal-preview-and-posting");
+  await button(page,"Confirm posting").click();
   await visible(page.getByRole("heading", { name: "TR-SALE · Posted" }));
   await button(duplicate, "Post entry").click();
+  await button(duplicate,"Confirm posting").click();
   await visible(duplicate.getByRole("alert").filter({ hasText: "Another tab changed" }));
   await visible(duplicate.getByRole("heading", { name: "TR-SALE · Posted" }));
   await duplicate.close();
@@ -191,8 +280,7 @@ try {
   await button(page, "Show sample attachment").click();
   await button(page, "Remove attachment").click();
   await visible(page.getByRole("alert").filter({ hasText: "linked to an entry" }));
-  await button(page, "Entries and transactions").click();
-  await template(page, "expense", "TR-EXP", "Fictional expenses", "40.12", expense, cash);
+  await template(page, "Paid administration expense", "TR-EXP", "Fictional expenses", "40.12", expense, cash);
   await post(page, "TR-EXP");
   results.push("Balanced opening, mapped sale and expense, simulated approvals, sample attachment and two-tab duplicate rejection");
 
@@ -200,25 +288,28 @@ try {
   await journal(page, { reference: "TR-CHECK", description: "Fictional validation", debit: cash, credit: sales, debitValue: "10.00", creditValue: "9.00", date: "2026-02-03" });
   await button(page, "Submit for review").click();
   await visible(page.getByRole("alert").filter({ hasText: "unbalanced" }));
-  await button(page, "Accounting checks").click();
-  await visible(page.getByText("TR-CHECK", { exact: true }));
+  await nav(page,"Guardian");
+  await visible(page.getByRole("heading",{name:/TR-CHECK ·/}));
   await button(page, "Acknowledge finding").click();
   await visible(button(page, "Acknowledged · issue remains"));
+  await snap(page,"14-guardian");
   await button(page, "Open entry").click();
   await page.locator(".trial-line").nth(1).getByLabel("Credit", { exact: true }).fill("10.00");
   await button(page, "Save draft").click();
   await saved(page);
-  await button(page, "Accounting checks").click();
+  await nav(page,"Guardian");
   await visible(page.getByText("No findings from the current checks."));
   results.push("Unbalanced posting gate and Guardian acknowledgement and correction");
 
-  await button(page, "Reports").click();
+  await nav(page,"Reports");
   assert.equal(await page.locator(".trial-report h2").textContent(), "KPIs");
   for (const name of ["Journal", "General ledger", "Trial balance", "Income statement", "Financial position"]) {
-    await button(page, name).click();
+    await page.locator(".trial-report-controls").getByRole("button",{name,exact:true}).click();
     assert.equal(await page.locator(".trial-report h2").textContent(), name);
     assert.equal(await page.locator(".trial-reconcile").getAttribute("data-valid"), "true");
     assert.ok(await page.locator(".trial-report tbody tr").count());
+    const screenshot={"General ledger":"10-general-ledger","Trial balance":"11-trial-balance","Income statement":"12-income-statement","Financial position":"13-financial-position"}[name];
+    if(screenshot)await snap(page,screenshot);
   }
   await metric(page, "Revenue", "150.37");
   await metric(page, "Expenses", "40.12");
@@ -226,31 +317,36 @@ try {
   await metric(page, "Assets", "1110.25");
   await metric(page, "Liabilities", "0.00");
   await metric(page, "Equity", "1110.25");
+  await page.locator(".trial-report tr").filter({hasText:"100 ·"}).getByRole("button",{name:"Account",exact:true}).click();
+  await visible(page.getByRole("dialog",{name:"Account details"}));
+  await page.keyboard.press("Escape");
   assert.match(await page.locator(".trial-reconcile").innerText(), /1150\.37 = 1150\.37/);
   await selectLabel(page.getByLabel("Report period"), /^2026-02$/);
   await metric(page, "Revenue", "0.00");
   await metric(page, "Assets", "1110.25");
   await page.getByLabel("Report period").selectOption("");
-  await button(page, "General ledger").click();
+  await page.locator(".trial-report-controls").getByRole("button",{name:"General ledger",exact:true}).click();
   await selectLabel(page.getByLabel("Report account"), cash);
   await page.locator("tr").filter({ hasText: "TR-EXP" }).getByRole("button", { name: "Entry", exact: true }).click();
   await visible(page.getByRole("heading", { name: "TR-EXP · Posted" }));
+  await page.getByText("Create reversal",{exact:true}).click();
   await page.getByLabel("Reversal reason").fill("Reverse fictional expense");
   await button(page, "Draft reversal").click();
   await visible(page.getByRole("heading", { name: /REV-.* · Draft/ }));
   await post(page);
   await button(page, "Original entry").click();
   await visible(page.getByRole("heading", { name: "TR-EXP · Reversed" }));
+  await nav(page,"Financial periods");
   await selectLabel(page.getByLabel("Period to close"), /^2026-02$/);
   page.once("dialog", dialog => dialog.accept());
   await button(page, "Close period").click();
   await visible(page.getByText("Closed periods: 2026-02", { exact: true }));
+  await nav(page,"Journal entries");
   await page.getByRole("button", { name: /^TR-CHECK ·/ }).click();
   await button(page, "Submit for review").click();
   await visible(page.getByRole("alert").filter({ hasText: "period is closed" }));
 
-  await button(page, "Reports").click();
-  await button(page, "Financial position").click();
+  await nav(page,"Financial position");
   await metric(page, "Expenses", "0.00");
   await metric(page, "Net profit", "150.37");
   await metric(page, "Assets", "1150.37");
@@ -264,9 +360,9 @@ try {
   await page.evaluate(() => { window.print = () => { window.moneyCoderPrintCalled = true; }; });
   await button(page, "Print / PDF").click();
   assert.equal(await page.evaluate(() => window.moneyCoderPrintCalled), true);
-  await page.screenshot({ path: join(evidence, "report-1440.png"), fullPage: true });
+  await snap(page,"13-financial-position");
   await page.emulateMedia({ media: "print" });
-  assert.equal(await page.locator(".trial-nav").isVisible(), false);
+  assert.equal(await page.locator("#workspace-nav").isVisible(), false);
   assert.equal(await page.locator(".trial-report").isVisible(), true);
   const pdf = await page.pdf({ path: join(evidence, "financial-position.pdf"), format: "A4", printBackground: true });
   assert.match(pdf.subarray(0, 8).toString(), /^%PDF-/);
@@ -274,10 +370,10 @@ try {
   results.push("All six reports, period/account filters, entry drill-down, reversal, closed period, CSV and PDF");
 
   await button(page, "العربية").click();
-  await visible(button(page, "التقارير"));
-  for (const width of [390, 768, 1440, 1920]) {
+  await visible(button(page, "English"));
+  for (const width of widths) {
     await fit(page, width);
-    if (width === 390) await page.screenshot({ path: join(evidence, "report-390.png"), fullPage: true });
+    if (width === 390) await snap(page,"13-mobile-financial-position");
   }
   await button(page, "English").click();
   await visible(button(page, "Add company"));
@@ -285,20 +381,44 @@ try {
   await visible(page.getByRole("heading", { name: companyA, exact: true }));
   await button(page, "Add company").click();
   await create(page, companyB, false);
-  await button(page, "Entries and transactions").click();
-  await visible(page.getByText("No entries yet."));
+  await nav(page,"Journal entries");
+  await visible(page.getByText("There are no matching journals in this list."));
   await selectLabel(page.getByLabel("Select company"), new RegExp(companyA));
-  await button(page, "Entries and transactions").click();
+  await nav(page,"Journal entries");
   await visible(page.getByRole("button", { name: /^TR-EXP ·/ }));
 
   const separate = await context();
   const other = await separate.newPage();
+  await other.setViewportSize({width:390,height:920});
   await other.goto(origin + "/trial");
   await visible(button(other, "ابدأ تجربة سريعة"));
   assert.equal(await other.getByText(companyA, { exact: true }).count(), 0);
+  await button(other,"إعداد شركة جديدة").click();
+  await other.getByLabel("اسم الشركة التجريبية").fill("شركة تدريب هاتف");
+  await button(other,"متابعة").click();
+  await snap(other,"15-mobile-onboarding");
+  await button(other,"إغلاق").click();
   await button(other, "ابدأ تجربة سريعة").click();
   await visible(other.getByRole("heading", { name: "شركة النور التجريبية" }));
   await visible(other.getByText("10950.00", { exact: true }).first());
+  await button(other,"القائمة").click();
+  await other.locator("#workspace-nav").getByRole("button",{name:"العمليات المالية",exact:true}).click();
+  await button(other,"بيع نقدي").click();
+  await other.getByLabel("المبلغ (ج.م.)").fill("١٥٫٥٠");
+  await button(other,"مساعدة").click();
+  await visible(other.getByText("مساعدك المحاسبي",{exact:true}));
+  await fit(other,390);
+  await snap(other,"16-mobile-transaction");
+  await other.keyboard.press("Escape");
+  await other.getByLabel("مرجع العملية").fill("MOBILE-CHECK");
+  await other.getByLabel("وصف العملية").fill("مثال مبيعات هاتف");
+  await button(other,"معاينة القيد").click();
+  await button(other,"أكد واحفظ المسودة").click();
+  await button(other,"إرسال للمراجعة").click();
+  await button(other,"محاكاة الاعتماد").click();
+  await button(other,"ترحيل القيد").click();
+  await button(other,"أكد الترحيل").click();
+  await visible(other.getByRole("heading",{name:"MOBILE-CHECK · مرحّل"}));
 
   page.once("dialog", dialog => dialog.accept());
   await button(page, "Reset trial").click();
@@ -307,14 +427,34 @@ try {
   await visible(button(page, "إعداد شركة جديدة"));
   await other.reload();
   await visible(other.getByRole("heading", { name: "شركة النور التجريبية" }));
-  results.push("Refresh persistence, two companies, separate browser profiles, reset and four RTL viewport widths");
+  results.push("Refresh persistence, two companies, separate browser profiles, reset and five RTL viewport widths");
+  const migratedContext=await context();
+  const migrated=await migratedContext.newPage();
+  await migrated.goto(origin+"/trial");
+  await visible(button(migrated,"ابدأ تجربة سريعة"));
+  const baseline=legacyTrial();
+  await databaseState(migrated,baseline);
+  await migrated.reload();
+  await visible(migrated.getByRole("heading",{name:"V1 Example",exact:true}));
+  await visible(migrated.getByText("987.65",{exact:true}).first());
+  await button(migrated,"Professional mode").click();
+  await saved(migrated);
+  await migrated.reload();
+  await visible(migrated.getByRole("heading",{name:"V1 Example",exact:true}));
+  assert.equal(await button(migrated,"Professional mode").getAttribute("aria-pressed"),"true");
+  const retained=await databaseState(migrated);
+  for(const [key,data] of Object.entries(baseline)) {
+    if(key!=="revision")assert.deepEqual(retained[key],data,"V1 field changed: "+key);
+  }
+  await migratedContext.close();
+  results.push("V1 IndexedDB state preserved record-for-record after mode selection and reload");
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(undesired, []);
   const reconciliation = {
     currency: "EGP", beforeReversal: { debit: "1150.37", credit: "1150.37", assets: "1110.25", liabilities: "0.00", equity: "1110.25", netProfit: "110.25" },
     afterReversal: { debit: "1150.37", credit: "1150.37", assets: "1150.37", liabilities: "0.00", equity: "1150.37", netProfit: "150.37" },
   };
-  const audit = { results, reconciliation, widths: [390, 768, 1440, 1920], network: { requestCount, paths: [...paths].sort(), outsideOriginOrUserData: undesired }, pageErrors };
+  const audit = { results, reconciliation, widths, network: { requestCount, paths: [...paths].sort(), outsideOriginOrUserData: undesired }, pageErrors };
   await writeFile(join(evidence, "browser-results.json"), JSON.stringify(audit, null, 2) + "\n");
   console.log(JSON.stringify(audit, null, 2));
 } catch (error) {

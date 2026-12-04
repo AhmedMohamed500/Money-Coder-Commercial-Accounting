@@ -1,334 +1,384 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, BookOpen, Building2, ChartNoAxesCombined, CircleAlert, CircleCheck, FileText, Layers3, Printer, ShieldCheck } from "lucide-react";
-import { acknowledge, activeCompany, addDocument, closePeriod, createCompany, decimal, draftReversal, emptyTrial, findings,
-  removeDocument, saveAccount, saveDraft, selectCompany, transition, TrialError, type Trial } from "@/application/public-trial/ledger";
-import { asCsv, reportViews, sandboxReports, type ReportView } from "@/application/public-trial/reports";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, BookOpen, Building2, ChartNoAxesCombined, CircleAlert, Compass, Layers3, LayoutDashboard, Menu, PanelRightClose, PanelRightOpen, Plus, ShieldCheck, X } from "lucide-react";
+import { isLedgerEntry } from "@/application/accounting/rules";
+import { activities, milestones, projection, type ExperienceMode, type Pair, type View, type Visit, type WizardDraft } from "@/application/public-trial/guidance";
+import { activeCompany, createCompany, decimal, draftReversal, emptyTrial, findings, saveDraft, selectCompany, transition, TrialError, type EditableLine, type Trial } from "@/application/public-trial/ledger";
+import { createGuidedCompany, operations } from "@/application/public-trial/operations";
+import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
-import { AccountEditor, attachmentLabel, DraftEditor, onForm, TemplateEditor, value, type DraftValues } from "./editor";
-import { classNames, localized, messages, statusNames, warning, type Translate } from "./labels";
 import type { Account, JournalEntry } from "@/domain/demo/types";
+import { Brand } from "./brand";
+import { DraftEditor, onForm, value, type DraftValues } from "./editor";
+import { Glossary, Guide, Impact } from "./guided-help";
+import { accountName, Accounts, ActivityLog, CashSnapshot, Documents, Guardian, Numbers, Periods, reportNames, Reports, Trends, type Apply } from "./guided-views";
+import { CompanyWizard, Journey, steps } from "./onboarding";
+import { Operations } from "./operations-center";
+import { localized, messages, statusNames, warning, type Translate } from "./labels";
 
-type Section = "overview" | "accounts" | "entries" | "reports" | "documents" | "checks";
-const navigation = [
-  ["overview", ["نظرة عامة", "Overview"], Building2], ["accounts", ["دليل الحسابات", "Chart of accounts"], Layers3],
-  ["entries", ["القيود والعمليات", "Entries and transactions"], BookOpen], ["reports", ["التقارير", "Reports"], ChartNoAxesCombined],
-  ["documents", ["مستندات العيّنة", "Sample documents"], FileText], ["checks", ["التحقق المحاسبي", "Accounting checks"], ShieldCheck],
-] as const;
-const reportNames: Record<ReportView, [string, string]> = { dashboard: ["المؤشرات", "KPIs"], journal: ["اليومية", "Journal"],
-  ledger: ["الأستاذ العام", "General ledger"], trial: ["ميزان المراجعة", "Trial balance"], income: ["قائمة الدخل", "Income statement"], position: ["المركز المالي", "Financial position"] };
-const guide = [
-  ["accounts", "جهّز دليل الحسابات", "Set up the chart"],
-  ["opening", "أدخل قيد الافتتاح", "Enter opening balances"],
-  ["manual", "أضف قيدًا ورحّله", "Record and post an entry"],
-  ["ledger", "راجع الأستاذ العام", "Check the general ledger"],
-  ["trial", "طابق ميزان المراجعة", "Check the trial balance"],
-  ["position", "استعرض القوائم المالية", "View the statements"],
-] as const;
-const channelName = "money-coder-public-trial-v1";
-
-function treeOrder(accounts: Account[]) {
-  const groups = new Map<string | undefined, Account[]>();
-  for (const account of [...accounts].sort((a, b) => a.code.localeCompare(b.code, "en", { numeric: true }))) {
-    const siblings = groups.get(account.parentId) ?? [];
-    siblings.push(account);
-    groups.set(account.parentId, siblings);
-  }
-  const children = (parent?: string): Account[] => (groups.get(parent) ?? []).flatMap(account => [account, ...children(account.id)]);
-  return children();
-}
+const viewNames: Record<View, Pair> = {
+  dashboard:["لوحة التحكم","Dashboard"], setup:["رحلة إعداد الشركة","Company setup journey"], companies:["الشركات","Companies"], settings:["إعدادات الشركة","Company settings"],
+  accounts:["دليل الحسابات","Chart of accounts"], periods:["الفترات المالية","Financial periods"], opening:["الأرصدة الافتتاحية","Opening balances"],
+  operations:["العمليات المالية","Financial operations"], journal:["القيود اليومية","Journal entries"], review:["مراجعة القيود","Review queue"],
+  posting:["الترحيل والعكس","Posting and reversals"], reports:["التقارير","Reports"], documents:["مستندات العيّنة","Sample documents"],
+  guardian:["Guardian","Guardian"], activity:["سجل النشاط","Activity log"],
+};
+const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] = [
+  {name:["نظرة عامة","Overview"],icon:LayoutDashboard,items:[["dashboard"],["setup"]]},
+  {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"]]},
+  {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["journal"],["review"],["posting"]]},
+  {name:["التقارير","Reports"],icon:ChartNoAxesCombined,items:[["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
+  {name:["الرقابة","Controls"],icon:ShieldCheck,items:[["documents"],["guardian"],["activity"]]},
+];
+const channelName="money-coder-public-trial-v1";
+const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"?"accounts":view==="guardian"?"guardian":view==="reports"
+  ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
 
 export function TrialWorkspace() {
-  const [state, setState] = useState<Trial>(() => emptyTrial());
-  const [ready, setReady] = useState(false);
-  const [storageFailed, setStorageFailed] = useState(false);
-  const [section, setSection] = useState<Section>("overview");
-  const [report, setReport] = useState<ReportView>("dashboard");
-  const [period, setPeriod] = useState("");
-  const [accountFilter, setAccountFilter] = useState("");
-  const [query, setQuery] = useState("");
-  const [classFilter, setClassFilter] = useState("");
-  const [accountEdit, setAccountEdit] = useState("");
-  const [entryId, setEntryId] = useState("");
-  const [mode, setMode] = useState<"manual" | "opening" | "simple">("manual");
-  const [showCompany, setShowCompany] = useState(false);
-  const [error, setError] = useState("");
-  const [updated, setUpdated] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const lock = useRef(false);
-  const broadcast = useRef<BroadcastChannel | null>(null);
-  const main = useRef<HTMLDivElement>(null);
-  const english = state.locale === "en";
-  const t: Translate = (ar, en) => english ? en : ar;
-  const company = activeCompany(state);
-  const accounts = state.accounts.filter(item => item.organizationId === state.companyId);
-  const entries = state.journals.filter(item => item.organizationId === state.companyId);
-  const periods = state.financialPeriods.filter(item => item.organizationId === state.companyId);
-  const documents = state.documents.filter(item => item.organizationId === state.companyId);
-  const opened = entries.find(item => item.id === entryId);
-  const data = sandboxReports(state, period, accountFilter, report, english);
-  const ledgerAccounts = accounts.filter(account => account.postingAllowed);
-  const status = (key: string) => statusNames[key] ? t(...statusNames[key]) : key;
-  const label = (account?: Account) => account ? account.code + " · " + account.name : "—";
-  const filteredAccounts = treeOrder(accounts).filter(account => (!classFilter || account.type === classFilter) && (account.code + " " + account.name).toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
-  const isOpeningExisting = entries.some(entry => entry.source === "OPENING");
+  const [state,setState]=useState<Trial>(()=>emptyTrial());
+  const [ready,setReady]=useState(false);
+  const [storageFailed,setStorageFailed]=useState(false);
+  const [screen,setScreen]=useState<View>("dashboard");
+  const [report,setReport]=useState<ReportView>("dashboard");
+  const [reportMenu,setReportMenu]=useState(false);
+  const [period,setPeriod]=useState("");
+  const [account,setAccount]=useState("");
+  const [entryId,setEntryId]=useState("");
+  const [operation,setOperation]=useState("");
+  const [wizard,setWizard]=useState(false);
+  const [error,setError]=useState("");
+  const [updated,setUpdated]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [navCollapsed,setNavCollapsed]=useState(false);
+  const [navMobile,setNavMobile]=useState(false);
+  const [guidePreference,setGuideCollapsed]=useState<boolean>();
+  const [guideMobile,setGuideMobile]=useState(false);
+  const [context,setContext]=useState("");
+  const lock=useRef(false);
+  const broadcast=useRef<BroadcastChannel|null>(null);
+  const main=useRef<HTMLDivElement>(null);
+  const english=state.locale==="en";
+  const t:Translate=(ar,en)=>english?en:ar;
+  const mode=state.guided?.mode??"guided";
+  const guideCollapsed=guidePreference??mode==="professional";
+  const company=activeCompany(state);
+  const accounts=useMemo(()=>state.accounts.filter(item=>item.organizationId===state.companyId),[state.accounts,state.companyId]);
+  const entries=useMemo(()=>state.journals.filter(item=>item.organizationId===state.companyId),[state.journals,state.companyId]);
+  const periods=state.financialPeriods.filter(item=>item.organizationId===state.companyId);
+  const issueCount=findings(state).length;
+  const reviewCount=entries.filter(entry=>entry.status==="PENDING_APPROVAL").length;
+  const approvedCount=entries.filter(entry=>entry.status==="APPROVED").length;
+  const opened=entries.find(entry=>entry.id===entryId);
+  const formatStatus=(key:string)=>statusNames[key]?localized(t,statusNames[key]):key;
+  const labels=(view:View)=>localized(t,viewNames[view]);
+  const selectedOperation=operations.find(item=>item.id===operation);
 
-  useEffect(() => {
-    let active = true;
-    const reload = () => readTrial().then(result => { if (active) { setState(result); setReady(true); setStorageFailed(false); } })
-      .catch(() => { if (active) { setReady(true); setStorageFailed(true); } });
+  useEffect(()=>{
+    let active=true;
+    const reload=()=>readTrial().then(result=>{if(active){setState(result);setReady(true);setStorageFailed(false);}})
+      .catch(()=>{if(active){setReady(true);setStorageFailed(true);}});
     void reload();
-    const channel = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel(channelName);
-    broadcast.current = channel;
-    if (channel) channel.onmessage = () => void reload();
-    return () => { active = false; channel?.close(); broadcast.current = null; };
-  }, []);
+    const channel=typeof BroadcastChannel==="undefined"?null:new BroadcastChannel(channelName);
+    broadcast.current=channel;
+    if(channel)channel.onmessage=()=>void reload();
+    return()=>{active=false;channel?.close();broadcast.current=null;};
+  },[]);
 
-  function go(next: Section) {
-    setSection(next);
-    setError("");
-    setUpdated(false);
-    requestAnimationFrame(() => main.current?.focus({ preventScroll: true }));
-  }
-  function clearSelection() {
-    setPeriod(""); setAccountFilter(""); setQuery(""); setClassFilter(""); setAccountEdit(""); setEntryId(""); setMode("manual");
-  }
-  async function apply(change: (trial: Trial) => void, done?: () => void, reset = false) {
-    if (lock.current) return;
-    lock.current = true;
-    setBusy(true);
-    setError(""); setUpdated(false);
+  const apply:Apply=async(change,done,reset=false)=>{
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setError("");setUpdated(false);
     try {
-      const next = await updateTrial(state.revision, change, reset);
-      setState(next);
-      broadcast.current?.postMessage("changed");
-      done?.();
-      setUpdated(true);
-    } catch (cause) {
-      const code = cause instanceof TrialError ? cause.message : "STORAGE";
-      if (code === "STALE") await readTrial().then(setState).catch(() => undefined);
+      const next=await updateTrial(state.revision,change,reset);
+      setState(next);broadcast.current?.postMessage("changed");done?.();setUpdated(true);
+    }catch(cause){
+      const code=cause instanceof TrialError?cause.message:"STORAGE";
+      if(code==="STALE")await readTrial().then(setState).catch(()=>undefined);
       setError(code);
-    } finally { lock.current = false; setBusy(false); }
+    }finally{lock.current=false;setBusy(false);}
+  };
+  function navigate(view:View,nextReport?:ReportView,template?:string) {
+    setScreen(view);setNavMobile(false);setError("");setUpdated(false);setContext("");setEntryId("");
+    if(view==="operations")setOperation(template??"");
+    if(view==="reports"){
+      setReportMenu(nextReport===undefined);
+      if(nextReport)setReport(nextReport);
+      if(nextReport==="ledger")setAccount(accounts.find(item=>item.postingAllowed)?.id??"");
+      else setAccount("");
+    }
+    mark(view,nextReport);
+    requestAnimationFrame(()=>main.current?.focus({preventScroll:true}));
   }
-  function addEntry(draft: DraftValues) {
-    let next = "";
-    void apply(trial => { next = saveDraft(trial, draft).id; }, () => { setEntryId(next); go("entries"); });
+  function mark(view:View,report?:ReportView){
+    const visit=visitFor(view,report);
+    if(!visit||!company||state.guided?.visits?.[company.id]?.includes(visit))return;
+    const id=company.id;
+    void apply(next=>{const prefs=next.guided??={};const visits=prefs.visits??={};visits[id]=[...new Set([...(visits[id]??[]),visit])];});
   }
-  function openReport(next: ReportView, filter = "") { setReport(next); setAccountFilter(filter); go("reports"); }
-  function openJournal(entry: JournalEntry | string) { setEntryId(typeof entry === "string" ? entry : entry.id); go("entries"); }
-  function download() {
-    const blob = new Blob([asCsv(data.report, english)], { type: "text/csv;charset=utf-8" });
-    const href = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = href;
-    anchor.download = "money-coder-" + report + ".csv";
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(href), 1000);
+  function openLedger(id:string){navigate("reports","ledger");setAccount(id);}
+  function openJournal(id:string){navigate("journal");setEntryId(id);}
+  function addEntry(draft:DraftValues) {
+    let id="";
+    void apply(next=>{id=saveDraft(next,draft).id;},()=>{if(screen!=="opening")navigate("journal");setEntryId(id);});
   }
-  function companyForm() {
-    return <form className="trial-fields" onSubmit={event => onForm(event, form => void apply(trial => createCompany(trial, {
-      name: value(form, "company"), activity: value(form, "activity"), year: Number(value(form, "year")),
-      openingDate: value(form, "opening"), preset: form.has("preset"),
-    }), () => { clearSelection(); setShowCompany(false); go("overview"); }))}>
-      <label>{t("اسم الشركة التجريبية", "Example company name")}<input name="company" required maxLength={80} autoComplete="off" /></label>
-      <label>{t("النشاط", "Activity")}<input name="activity" required maxLength={100} autoComplete="off" /></label>
-      <label>{t("السنة المالية", "Financial year")}<input name="year" defaultValue={2026} type="number" min={2000} max={2099} required /></label>
-      <label>{t("تاريخ الافتتاح", "Opening date")}<input name="opening" type="date" defaultValue="2026-01-01" required /></label>
-      <label>{t("العملة", "Currency")}<input value="EGP" readOnly /></label>
-      <label className="trial-check"><input type="checkbox" name="preset" />{t("أضف دليل حسابات جاهز", "Include a sample chart of accounts")}</label>
-      <button disabled={busy}>{t("إنشاء الشركة", "Create company")}</button>
-    </form>;
+  function describeLines(lines:EditableLine[]){
+    const result=projection(accounts,lines);
+    const amount=decimal(Math.abs(result.difference));
+    setContext(result.difference ? t("فرق المدين والدائن","Debit and credit difference")+" · "+amount+" EGP"
+      : result.valid ? t("الأطراف متوازنة. قبل الترحيل راجع التصنيف والتاريخ.","The sides balance. Check classification and date before posting.") : "");
   }
-  function openGuide(step: typeof guide[number][0]) {
-    if (step === "accounts") go("accounts");
-    else if (step === "opening" || step === "manual") {
-      setEntryId("");
-      setMode(step);
-      go("entries");
-    } else openReport(step, step === "ledger" ? ledgerAccounts[0]?.id : undefined);
+  function firstVisit(next:WizardDraft){
+    const activity=localized(t,activities[next.activity]);
+    return {name:next.name,activity,year:Number(next.year),openingDate:next.date,preset:next.plan==="recommended"};
   }
+  function modeSwitch(next:ExperienceMode){
+    if(mode!==next)void apply(data=>{(data.guided??={}).mode=next;},()=>{setGuideCollapsed(next==="professional");});
+  }
+  function changeCompany(id:string){
+    void apply(next=>selectCompany(next,id),()=>{setWizard(false);setPeriod("");navigate("dashboard");});
+  }
+  function tour(hide:boolean){
+    if(!company)return;
+    const id=company.id;
+    void apply(next=>{
+      const prefs=next.guided??={};
+      prefs.dismissed=(prefs.dismissed??[]).filter(item=>item!==id);
+      if(hide)prefs.dismissed.push(id);else if(prefs.visits)delete prefs.visits[id];
+    });
+  }
+  function startSample(){
+    void apply(next=>createCompany(next,{name:t("شركة النور التجريبية","Al Nour Example Company"),activity:t("خدمات افتراضية","Fictional services"),year:2026,openingDate:"2026-01-01",preset:true,quick:true}),
+      ()=>{setWizard(false);setPeriod("");navigate("dashboard");});
+  }
+  const wizardForm=wizard&&<CompanyWizard draft={state.guided?.wizard} t={t} busy={busy}
+    store={draft=>void apply(next=>{(next.guided??={}).wizard=draft;})}
+    create={(draft,target)=>void apply(next=>{
+      createGuidedCompany(next,firstVisit(draft),draft.activity);
+      const prefs=next.guided??={};
+      delete prefs.wizard;
+      if(draft.next==="operations")(prefs.zeroOpening??=[]).push(next.companyId);
+    },
+      ()=>{setWizard(false);setPeriod("");navigate(draft.plan==="blank"?"accounts":target);})}
+    close={()=>setWizard(false)}/>;
+  const entryViews=screen==="journal"||screen==="review"||screen==="posting"||screen==="opening";
+  const heading=screen==="reports"&&!reportMenu?localized(t,reportNames[report]):selectedOperation&&screen==="operations"?localized(t,selectedOperation.label):labels(screen);
+  const welcomeLinks=ready&&!company&&!storageFailed;
 
-  return <main className="trial-shell" dir={english ? "ltr" : "rtl"} lang={english ? "en" : "ar"}>
-    <header className="trial-top">
-      {/* This standalone export uses document navigation so the browser never requests RSC payloads. */}
+  return <main className="trial-shell v2-shell" data-mode={mode} dir={english?"ltr":"rtl"} lang={english?"en":"ar"}
+    onKeyDown={event=>{if(event.key==="Escape"){setNavMobile(false);setGuideMobile(false);}}}>
+    <header className="trial-top v2-top">
+      {/* Full document navigation keeps the stand-alone export independent from RSC requests. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
-      <a className="trial-brand" href="/"><ChartNoAxesCombined aria-hidden /><span>Money Coder<small>ACCOUNTING SANDBOX</small></span></a>
-      <button className="trial-secondary" disabled={!ready || busy || storageFailed} onClick={() => void apply(trial => { trial.locale = english ? "ar" : "en"; })}>{english ? "العربية" : "English"}</button>
+      <a href="/"><Brand subtitle="ACCOUNTING WORKSPACE"/></a>
+      <div className="v2-mode" role="group" aria-label={t("طريقة العمل","Accounting mode")}>
+        <button type="button" disabled={!ready||busy||storageFailed} aria-pressed={mode==="guided"} onClick={()=>modeSwitch("guided")}><Compass aria-hidden/>{t("الوضع المبسط","Guided mode")}</button>
+        <button type="button" disabled={!ready||busy||storageFailed} aria-pressed={mode==="professional"} onClick={()=>modeSwitch("professional")}><Layers3 aria-hidden/>{t("الوضع الاحترافي","Professional mode")}</button>
+      </div>
+      <button className="trial-secondary" disabled={!ready||busy||storageFailed} onClick={()=>void apply(next=>{next.locale=english?"ar":"en";})}>{english?"العربية":"English"}</button>
     </header>
-    <aside className="trial-warning"><CircleAlert aria-hidden /><span>{english ? "Trial version — data is stored only on this device. Never enter real financial data or documents." : warning}</span></aside>
-    {!ready ? <p role="status">{t("جارٍ فتح التخزين المحلي…", "Opening local storage…")}</p> : storageFailed && <p role="alert">{t(...messages.STORAGE)}</p>}
-    {error && <p role="alert" className="trial-feedback trial-error">{t(...(messages[error] ?? messages.STORAGE))}</p>}
-    {updated && <p role="status" className="trial-feedback">{t("تم الحفظ على هذا الجهاز.", "Saved on this device.")}</p>}
-    {ready && !storageFailed && !company && <section className="trial-welcome">
-      <p className="trial-kicker">{t("دفتر تدريب مجاني", "Free practice book")}</p>
-      <h1>{t("ابدأ تجربتك المحاسبية مجانًا", "Start your free accounting trial")}</h1>
-      <p>{t("جرّب دورة محاسبية كاملة وراقب التقارير وهي تتغير عند الترحيل.", "Try a full accounting cycle and watch reports update as you post.")}</p>
-      <div className="trial-choices">
-        <article className="trial-card"><BookOpen aria-hidden /><h2>{t("تجربة سريعة ببيانات جاهزة", "Quick trial with sample data")}</h2>
-          <p>{t("افتح دفترًا فيه قيد افتتاح وبيع ومصروف افتراضي. يمكنك إضافة قيودك التجريبية فورًا.", "Start with posted sample opening, sale and expense entries. Add your own examples immediately.")}</p>
-          <button disabled={busy} onClick={() => void apply(trial => createCompany(trial, { name: t("شركة النور التجريبية", "Al Nour Example Company"),
-            activity: t("خدمات افتراضية", "Fictional services"), year: 2026, openingDate: "2026-01-01", preset: true, quick: true }),
-          () => { clearSelection(); go("overview"); })}>{t("ابدأ تجربة سريعة", "Start quick trial")}</button></article>
-        <article className="trial-card"><Building2 aria-hidden /><h2>{t("إنشاء شركة تجريبية من البداية", "Create an example company from scratch")}</h2>
-          <p>{t("اختر السنة وتاريخ الافتتاح، ثم ابنِ دليل حساباتك وأدخل أول قيد.", "Choose a year and opening date, build your accounts and record the first entry.")}</p>
-          <button className="trial-secondary" onClick={() => setShowCompany(!showCompany)} aria-expanded={showCompany}>{t("إعداد شركة جديدة", "Set up a new company")}</button></article>
-      </div>
-      {showCompany && <section className="trial-card">{companyForm()}</section>}
+    <aside className="trial-warning"><CircleAlert aria-hidden/><span>{english?"Trial version — data is stored only on this device. Never enter real financial data or documents.":warning}</span></aside>
+    {!ready ? <p role="status">{t("جارٍ فتح التخزين المحلي…","Opening local storage…")}</p>:storageFailed&&<p role="alert">{localized(t,messages.STORAGE)}</p>}
+    {error&&<p role="alert" className="trial-feedback trial-error">{localized(t,messages[error]??messages.STORAGE)}</p>}
+    {updated&&<p role="status" className="trial-feedback">{t("تم الحفظ على هذا الجهاز.","Saved on this device.")}</p>}
+    {welcomeLinks&&<section className="v2-welcome">
+      <div className="v2-welcome-title"><p className="trial-kicker">{t("دفتر تدريبي مجاني","Free practice book")}</p>
+        <h1>{t("كيف تحب تبدأ تجربتك؟","How would you like to start?")}</h1>
+        <p>{t("ابدأ من شركة مثال أو ابنِ شركتك خطوة بخطوة، وشوف الأرقام تتغيّر لما ترحّل.","Open an example company or build your own, then watch the numbers change when you post.")}</p></div>
+      {!wizard&&<div className="trial-choices">
+        <article className="trial-card"><BookOpen aria-hidden/><h2>{t("استكشف شركة مثال","Explore an example company")}</h2>
+          <p>{t("دليل حسابات جاهز مع قيد افتتاح وبيع ومصروف، وتقارير ناتجة عن الحركات دي.","A working chart, posted opening balances, a sale, an expense and their reports.")}</p>
+          <button disabled={busy} onClick={startSample}>{t("ابدأ تجربة سريعة","Start quick trial")}<ArrowLeft aria-hidden/></button></article>
+        <article className="trial-card"><Building2 aria-hidden/><h2>{t("أنشئ شركة تجريبية","Create an example company")}</h2>
+          <p>{t("اختار نشاط وسنة مالية، واتعلم تجهيز الحسابات والأرصدة خطوة بخطوة.","Choose an activity and financial year, then learn how to set up balances.")}</p>
+          <button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button></article>
+      </div>}
+      {wizardForm}
     </section>}
-    {ready && !storageFailed && company && <>
-      <div className="trial-company">
-        <div><p className="trial-kicker">{t("مساحة عمل محلية", "Local workspace")} · {company.year} · EGP</p><h1>{company.name}</h1><p>{company.activity}</p></div>
-        <div className="trial-actions">
-          <label>{t("اختيار الشركة", "Select company")}<select value={company.id} disabled={busy} onChange={event => {
-            const selected = event.target.value;
-            void apply(trial => selectCompany(trial, selected), () => { clearSelection(); setShowCompany(false); go("overview"); });
-          }}>{state.companies.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select></label>
-          <button className="trial-secondary" onClick={() => setShowCompany(!showCompany)} aria-expanded={showCompany}>{t("إضافة شركة", "Add company")}</button>
+    {company&&ready&&!storageFailed&&<>
+      <div className="v2-mobile-tools"><button className="trial-secondary" aria-expanded={navMobile} aria-controls="workspace-nav" onClick={()=>{setNavMobile(!navMobile);setGuideMobile(false);}}>
+        {navMobile?<X aria-hidden/>:<Menu aria-hidden/>}{t("القائمة","Menu")}</button><strong>{heading}</strong>
+        <button className="trial-secondary" aria-expanded={guideMobile} aria-controls="workspace-guide" onClick={()=>{setGuideMobile(!guideMobile);setNavMobile(false);}}><Compass aria-hidden/>{t("مساعدة","Help")}</button></div>
+      <div className="v2-layout" data-side={navCollapsed?"closed":"open"} data-guide={guideCollapsed?"closed":"open"}>
+        <aside className="v2-side" id="workspace-nav" data-mobile={navMobile}>
+          <button className="v2-side-toggle trial-text" aria-label={t("طي أو فتح التنقل","Toggle navigation")} aria-expanded={!navCollapsed} aria-controls="nav-items" onClick={()=>setNavCollapsed(!navCollapsed)}>
+            <Menu aria-hidden/><span>{t("التنقل","Navigation")}</span></button>
+          <button className="v2-close-mobile trial-text" aria-label={t("إغلاق القائمة","Close menu")} onClick={()=>setNavMobile(false)}><X aria-hidden/></button>
+          <nav id="nav-items" aria-label={t("التنقل","Workspace navigation")}>
+            {menus.map(({name,icon:Icon,items})=><section key={name[1]}><h2><Icon aria-hidden/>{localized(t,name)}</h2><ul>{items.map(([view,target])=>{
+              const badge=view==="review"?reviewCount:view==="posting"?approvedCount:view==="guardian"?issueCount:0;
+              const current=screen===view&&(view!=="reports"||(target?report===target&&!reportMenu:reportMenu));
+              const name=target?localized(t,reportNames[target]):labels(view);
+              return <li key={view+(target??"")}><button type="button" title={name} aria-label={name} aria-current={current?"page":undefined}
+                onClick={()=>navigate(view,target)}><span>{name}</span>{badge>0&&<small>{badge}</small>}</button></li>;
+            })}</ul></section>)}
+          </nav>
+        </aside>
+        <div className="trial-content v2-main" ref={main} tabIndex={-1}>
+          <header className="v2-workspace-header">
+            <div><p className="v2-breadcrumb">{company.name} <span aria-hidden>/</span> {heading}</p><h1>{screen==="dashboard"?company.name:heading}</h1></div>
+            <div className="trial-actions"><label><span>{t("اختيار الشركة","Select company")}</span><select disabled={busy} value={company.id}
+              onChange={event=>changeCompany(event.target.value)}>{state.companies.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+              <button className="trial-secondary" onClick={()=>{navigate("companies");setWizard(true);}}><Plus aria-hidden/>{t("إضافة شركة","Add company")}</button></div>
+          </header>
+          {screen==="dashboard"&&<Dashboard {...{state,company,accounts,entries,period,periods,mode,english,t,navigate}} onPeriod={setPeriod} open={openJournal}/>}
+          {screen==="setup"&&<Journey {...{state,t,navigate}} dismiss={()=>tour(true)} restart={()=>tour(false)}/>}
+          {screen==="companies"&&<>{wizardForm||<section className="trial-card">
+            <header><div><h2>{t("شركاتك التجريبية","Your example companies")}</h2><p>{t("دليل وفترات وقيود مستقلة لكل شركة على هذا المتصفح.","Each company has its own chart, periods and journals in this browser.")}</p></div>
+              <button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button></header>
+              <ul className="trial-list">{state.companies.map(item=><li key={item.id}><div><strong>{item.name}</strong><small>{item.activity} · {item.year} · EGP</small></div>
+                <button className="trial-text" onClick={()=>item.id===company.id?navigate("settings"):changeCompany(item.id)}>
+                  {item.id===company.id?t("إعدادات الشركة","Company settings"):t("افتح الشركة","Open company")}</button>
+              </li>)}</ul>
+            </section>}</>}
+          {screen==="settings"&&<section className="trial-card"><h2>{t("إعدادات الشركة الحالية","Current company settings")}</h2>
+            <form className="trial-fields" key={company.id} onSubmit={event=>onForm(event,form=>void apply(next=>{
+              const item=activeCompany(next)!;const name=value(form,"name").trim(),activity=value(form,"activity").trim();
+              if(!name||!activity)throw new TrialError("COMPANY_FIELDS");item.name=name;item.activity=activity;
+            }))}><label>{t("اسم الشركة","Company name")}<input name="name" required maxLength={80} defaultValue={company.name}/></label>
+              <label>{t("النشاط","Activity")}<input name="activity" required maxLength={100} defaultValue={company.activity}/></label>
+              <label>{t("تاريخ الافتتاح","Opening date")}<input value={company.openingDate} readOnly/></label>
+              <button disabled={busy}>{t("حفظ الإعدادات","Save company settings")}</button></form>
+            </section>}
+          {screen==="accounts"&&<Accounts key={company.id} {...{accounts,entries,busy,apply,t}} ledger={openLedger}/>}
+          {screen==="operations"&&<Operations key={company.id} {...{state,accounts,t,busy,navigate}} selected={operation} choose={setOperation} context={setContext} save={addEntry}/>}
+          {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}
+            save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} describe={describeLines}/>}
+          {screen==="periods"&&<Periods {...{state,t,busy,apply}}/>}
+          {screen==="reports"&&<Reports {...{state,accounts,report,period,account,t,english}} choose={next=>{
+            setReport(next);setReportMenu(false);if(next==="ledger"&&!account)setAccount(accounts.find(item=>item.postingAllowed)?.id??"");mark("reports",next);
+          }} changePeriod={setPeriod} changeAccount={setAccount} open={openJournal} ledger={openLedger} documents={()=>navigate("documents")}/>}
+          {screen==="documents"&&<Documents {...{state,t,busy,apply}}/>}
+          {screen==="guardian"&&<Guardian {...{state,t,busy,apply}} open={openJournal}/>}
+          {screen==="activity"&&<ActivityLog {...{state,t}} open={openJournal}/>}
         </div>
-      </div>
-      {showCompany && <section className="trial-card"><h2>{t("إضافة شركة تجريبية", "Add an example company")}</h2>{companyForm()}</section>}
-      <nav className="trial-nav" aria-label={t("التنقل", "Workspace navigation")}>{navigation.map(([id, name, Icon]) =>
-        <button type="button" key={id} aria-current={section === id ? "page" : undefined} onClick={() => go(id)}><Icon aria-hidden />{localized(t, name)}</button>)}</nav>
-      <div className="trial-content" ref={main} tabIndex={-1}>
-        {section === "overview" && <>
-          <section className="trial-card">
-            <header><div><h2>{t("المؤشرات المالية", "Financial KPIs")}</h2><p>{t("محسوبة من القيود المرحّلة في هذه الشركة.", "Calculated from this company’s posted entries.")}</p></div>
-              <button className="trial-secondary" onClick={() => openReport("dashboard")}>{t("فتح التقارير", "Open reports")}</button></header>
-            <div className="trial-metrics">{sandboxReports(state, "", "", "dashboard", english).metrics.map(([name, amount]) =>
-              <div key={name}><span>{name}</span><strong dir="ltr">{decimal(amount)}</strong></div>)}</div>
-          </section>
-          <section className="trial-card"><h2>{t("جولة العمل المحاسبي", "Accounting walkthrough")}</h2>
-            <ol className="trial-guide">{guide.map(([step, ar, en]) => <li key={step}><button type="button" className="trial-secondary" onClick={() => openGuide(step)}>{t(ar, en)}</button></li>)}</ol>
-          </section>
-          <section className="trial-card"><h2>{t("النشاط المحلي", "Local activity")}</h2>
-            <ul className="trial-list">{state.history.filter(item => item.organizationId === company.id).slice(-10).reverse().map(item =>
-              <li key={item.id}><span>{status(item.action)}</span><time dir="ltr" dateTime={item.at}>{item.at.slice(0, 10)}</time>
-                {item.entryId && <button className="trial-text" onClick={() => openJournal(item.entryId!)}>{t("فتح القيد", "Open entry")}</button>}</li>)}</ul>
-          </section>
-        </>}
-        {section === "accounts" && <section className="trial-card">
-          <h2>{t("دليل الحسابات", "Chart of accounts")}</h2>
-          <div className="trial-fields"><label>{t("بحث بالكود أو الاسم", "Search by code or name")}<input value={query} onChange={event => setQuery(event.target.value)} /></label>
-            <label>{t("فلترة التصنيف", "Filter class")}<select value={classFilter} onChange={event => setClassFilter(event.target.value)}>
-              <option value="">{t("كل التصنيفات", "All classes")}</option>{Object.entries(classNames).map(([key, name]) => <option key={key} value={key}>{localized(t, name)}</option>)}
-            </select></label></div>
-          {filteredAccounts.length ? <ul className="trial-list">{filteredAccounts.map(account => <li key={account.id} style={{ paddingInlineStart: account.level * 16 }}>
-            <div><strong>{label(account)}</strong><small>{localized(t, classNames[account.type])} · {account.active ? t("نشط", "Active") : t("غير نشط", "Inactive")} · {account.postingAllowed ? t("ترحيل", "Posting") : t("مجموعة", "Group")}</small></div>
-            <div className="trial-actions"><button className="trial-text" onClick={() => setAccountEdit(account.id)}>{t("تعديل", "Edit")}</button>
-              {account.postingAllowed && <button className="trial-text" onClick={() => openReport("ledger", account.id)}>{t("الأستاذ", "Ledger")}</button>}</div>
-          </li>)}</ul> : <p className="trial-empty">{t("لا توجد حسابات مطابقة. أضف حسابك الأول أدناه.", "No matching accounts. Add your first account below.")}</p>}
-          {accountEdit && <div className="trial-actions"><strong>{t("تعديل حساب", "Edit account")}</strong><button className="trial-text" onClick={() => setAccountEdit("")}>{t("إلغاء", "Cancel")}</button></div>}
-          <AccountEditor key={company.id + ":" + accountEdit} original={accounts.find(account => account.id === accountEdit)} accounts={accounts} t={t} busy={busy}
-            save={input => void apply(trial => { saveAccount(trial, input); }, () => setAccountEdit(""))} />
-        </section>}
-        {section === "entries" && <>
-          <section className="trial-card"><h2>{t("القيود اليومية", "Journal entries")}</h2>
-            <p>{t("الاعتماد هنا محاكاة لسير العمل، ولا يثبت هوية أو صلاحية مراجع.", "Approval simulates workflow. It does not verify a reviewer’s identity or authority.")}</p>
-            <div className="trial-actions"><button className="trial-secondary" aria-pressed={mode === "manual" && !opened} onClick={() => { setMode("manual"); setEntryId(""); }}>{t("قيد جديد", "New entry")}</button>
-              <button className="trial-secondary" aria-pressed={mode === "opening" && !opened} onClick={() => { setMode("opening"); setEntryId(""); }}>{t("قيد افتتاحي", "Opening entry")}</button>
-              <button className="trial-secondary" aria-pressed={mode === "simple" && !opened} onClick={() => { setMode("simple"); setEntryId(""); }}>{t("عملية مبسطة", "Quick transaction")}</button></div>
-            {entries.length ? <ul className="trial-list">{[...entries].reverse().map(entry => <li key={entry.id}>
-              <button type="button" className="trial-text" aria-pressed={entry.id === entryId} onClick={() => setEntryId(entry.id)}>{entry.reference} · {entry.memo}</button><span>{entry.date} · {status(entry.status)}</span></li>)}</ul>
-              : <p className="trial-empty">{t("لا توجد قيود حتى الآن.", "No entries yet.")}</p>}
-          </section>
-          {opened ? <section className="trial-card" data-entry="detail" key={opened.id}>
-            <header><div><h2>{opened.reference} · {status(opened.status)}</h2><p>{opened.date} · {opened.memo}</p></div>
-              <button className="trial-secondary" onClick={() => setEntryId("")}>{t("إغلاق التفاصيل", "Close details")}</button></header>
-            <ul className="trial-list">{opened.lines.map(line => <li key={line.id}><span>{label(accounts.find(item => item.id === line.accountId))}</span>
-              <code dir="ltr">{decimal(line.debitMinor)} / {decimal(line.creditMinor)}</code>
-              <button className="trial-text" onClick={() => openReport("ledger", line.accountId)}>{t("الأستاذ", "Ledger")}</button></li>)}</ul>
-            <div className="trial-actions">
-              {opened.reversalOfId && <button className="trial-secondary" onClick={() => openJournal(opened.reversalOfId!)}>{t("القيد الأصلي", "Original entry")}</button>}
-              {entries.find(entry => entry.reversalOfId === opened.id) && <button className="trial-secondary" onClick={() => openJournal(entries.find(entry => entry.reversalOfId === opened.id)!.id)}>{t("القيد العكسي", "Reversal entry")}</button>}
-              {opened.sourceDocumentId && <button className="trial-secondary" onClick={() => go("documents")}>{t("عرض مرفق العينة", "Show sample attachment")}</button>}
-              {opened.status === "DRAFT" && <button disabled={busy} onClick={() => void apply(trial => transition(trial, opened.id, "submit"))}>{t("إرسال للمراجعة", "Submit for review")}</button>}
-              {opened.status === "PENDING_APPROVAL" && <>
-                <button disabled={busy} onClick={() => void apply(trial => transition(trial, opened.id, "approve"))}>{t("محاكاة الاعتماد", "Simulate approval")}</button>
-                <button className="trial-secondary" disabled={busy} onClick={() => void apply(trial => transition(trial, opened.id, "return"))}>{t("إرجاع لمسودة", "Return to draft")}</button></>}
-              {opened.status === "APPROVED" && <button disabled={busy} onClick={() => void apply(trial => transition(trial, opened.id, "post"))}>{t("ترحيل القيد", "Post entry")}</button>}
-            </div>
-            {opened.status === "DRAFT" && opened.source !== "REVERSAL" && <DraftEditor key={opened.id + ":" + opened.revision} original={opened}
-              opening={opened.source === "OPENING"} {...{ accounts, documents, company, busy, t }} save={addEntry} />}
-            {opened.status === "POSTED" && opened.source !== "REVERSAL" && !entries.some(entry => entry.reversalOfId === opened.id) &&
-              <form className="trial-fields" onSubmit={event => onForm(event, form => {
-                let reversal = "";
-                void apply(trial => { reversal = draftReversal(trial, opened.id, value(form, "date"), value(form, "reason")).id; }, () => setEntryId(reversal));
-              })}><label>{t("تاريخ العكس", "Reversal date")}<input name="date" type="date" required defaultValue={opened.date} /></label>
-                <label>{t("سبب العكس", "Reversal reason")}<input name="reason" required maxLength={240} /></label>
-                <button className="trial-secondary" disabled={busy}>{t("مسودة قيد عكسي", "Draft reversal")}</button></form>}
-          </section> : <section className="trial-card" key={company.id + mode}>
-            <h2>{mode === "simple" ? t("عملية مبسطة", "Quick transaction") : mode === "opening" ? t("قيد افتتاحي", "Opening entry") : t("قيد يومية جديد", "New journal entry")}</h2>
-            {mode === "opening" && isOpeningExisting ? <p>{t("يوجد قيد افتتاحي بالفعل. افتحه من القائمة.", "An opening entry already exists. Open it from the list.")}</p>
-              : mode === "simple" ? <><p>{t("اختر الطرفين صراحةً. المسودة لا تحسب ضريبة أو تُرحَّل تلقائيًا.", "Choose both accounts explicitly. The draft does not calculate tax or post itself.")}</p>
-                <TemplateEditor {...{ accounts, company, busy, t }} save={addEntry} /></>
-              : <DraftEditor opening={mode === "opening"} {...{ accounts, documents, company, busy, t }} save={addEntry} />}
-          </section>}
-          <section className="trial-card"><h2>{t("الفترات المالية", "Financial periods")}</h2>
-            <form className="trial-fields" onSubmit={event => onForm(event, form => {
-              if (window.confirm(t("إقفال الفترة يمنع الترحيل إليها. هل تريد المتابعة؟", "Closing prevents new postings in the period. Continue?")))
-                void apply(trial => closePeriod(trial, value(form, "period")));
-            })}><label>{t("فترة للإقفال", "Period to close")}<select name="period" required>
-              <option value="">{t("اختر فترة مفتوحة", "Choose an open period")}</option>{periods.filter(item => item.status === "OPEN").map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-              <button className="trial-secondary" disabled={busy}>{t("إقفال الفترة", "Close period")}</button></form>
-            <p>{t("الفترات المقفلة", "Closed periods")}: {periods.filter(item => item.status === "CLOSED").map(item => item.name).join("، ") || "—"}</p>
-          </section>
-        </>}
-        {section === "reports" && <>
-          <section className="trial-card trial-report-controls">
-            <div className="trial-actions" aria-label={t("اختيار التقرير", "Choose a report")}>{reportViews.map(view => <button key={view} aria-pressed={view === report} className="trial-secondary"
-              onClick={() => { setReport(view); if (view === "ledger" && !accountFilter) setAccountFilter(ledgerAccounts[0]?.id ?? ""); }}>{t(...reportNames[view])}</button>)}</div>
-            <div className="trial-fields"><label>{t("فترة التقرير", "Report period")}<select value={period} onChange={event => setPeriod(event.target.value)}>
-              <option value="">{t("السنة كاملة", "Full year")}</option>{periods.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-              {["journal", "ledger", "trial"].includes(report) && <label>{t("حساب التقرير", "Report account")}<select value={accountFilter} onChange={event => setAccountFilter(event.target.value)}>
-                <option value="">{report === "ledger" ? t("اختر حسابًا", "Choose an account") : t("كل الحسابات", "All accounts")}</option>
-                {ledgerAccounts.map(item => <option key={item.id} value={item.id}>{label(item)}</option>)}</select></label>}</div>
-            <div className="trial-actions"><button className="trial-secondary" onClick={download}><ArrowDownToLine aria-hidden />{t("تنزيل CSV", "Download CSV")}</button>
-              <button className="trial-secondary" onClick={() => window.print()}><Printer aria-hidden />{t("طباعة / PDF", "Print / PDF")}</button>
-              {report !== "journal" && <button className="trial-text" onClick={() => openReport("journal", accountFilter)}>{t("عرض القيود المرحّلة", "Show posted journal entries")}</button>}</div>
-          </section>
-          <section className="trial-card trial-report">
-            <div><h2>{t(...reportNames[report])}</h2><p>{company.name} · {periods.find(item => item.id === period)?.name ?? company.year} · EGP · {t("قيود مرحّلة فقط", "Posted entries only")}</p></div>
-            <div className="trial-metrics">{data.metrics.map(([name, amount]) => <div key={name}><span>{name}</span><strong dir="ltr">{decimal(amount)}</strong></div>)}</div>
-            <p className="trial-reconcile" data-valid={data.checks.trial && data.checks.position}><CircleCheck aria-hidden />
-              {data.checks.trial && data.checks.position ? t("ميزان المراجعة متوازن، والأصول = الالتزامات + حقوق الملكية.", "Trial balance reconciles. Assets = liabilities + equity.")
-                : t("تحتاج الأرصدة إلى مراجعة.", "The balances need review.")}
-              <span dir="ltr">{decimal(data.checks.debit)} = {decimal(data.checks.credit)}</span></p>
-            {data.report.rows.length ? <div className="trial-table" tabIndex={0} aria-label={t("جدول التقرير", "Report table")}><table>
-              <thead><tr>{data.report.columns.map((name, i) => <th key={i} scope="col">{t(...name)}</th>)}<th scope="col">{t("التفاصيل", "Details")}</th></tr></thead>
-              <tbody>{data.report.rows.map((row, index) => <tr key={index}>{row.cells.map((cell, i) => <td key={i} dir={typeof cell === "number" ? "ltr" : undefined}>
-                {typeof cell === "number" ? decimal(cell) : cell}</td>)}
-                <td><div className="trial-actions">{row.entryId && <button className="trial-text" onClick={() => openJournal(row.entryId!)}>{t("القيد", "Entry")}</button>}
-                  {row.accountId && <button className="trial-text" onClick={() => openReport("ledger", row.accountId)}>{t("الأستاذ", "Ledger")}</button>}
-                  {row.documentId && <button className="trial-text" onClick={() => go("documents")}>{t("المرفق", "Attachment")}</button>}</div></td>
-              </tr>)}</tbody></table></div> : <p className="trial-empty">{t("لا توجد حركة مرحّلة للاختيار الحالي.", "No posted activity for the current selection.")}</p>}
-          </section>
-        </>}
-        {section === "documents" && <section className="trial-card"><h2>{t("مستندات العيّنة", "Sample documents")}</h2>
-          <p>{t("يمكن ربط النسخ المضمّنة بالقيود. لا يوجد رفع أو اختيار ملفات من جهازك.", "Attach the bundled samples to entries. There is no upload or local file picker.")}</p>
-          <div className="trial-actions">{(["invoice", "receipt"] as const).map(kind => <button key={kind} className="trial-secondary" disabled={busy}
-            onClick={() => void apply(trial => addDocument(trial, kind))}>{t("إضافة", "Add")} {attachmentLabel(kind, t)}</button>)}</div>
-          {documents.length ? <ul className="trial-list">{documents.map(document => <li key={document.id}><div><a href={`/sample-${document.kind}.svg`} target="_blank" rel="noreferrer">{attachmentLabel(document.kind, t)}</a>
-            <small>SVG · {document.createdAt.slice(0, 10)} · {document.id.slice(0, 6)}</small></div>
-            <button className="trial-text" disabled={busy} onClick={() => void apply(trial => removeDocument(trial, document.id))}>{t("إزالة المرفق", "Remove attachment")}</button>
-          </li>)}</ul> : <p className="trial-empty">{t("لا توجد مرفقات مضافة.", "No attachments added.")}</p>}
-        </section>}
-        {section === "checks" && <section className="trial-card"><h2>Guardian · {t("فحوص محلية", "Local checks")}</h2>
-          <p>{t("تعرض الشاشة نتائج قواعد التوازن والحسابات والفترات على القيود الموجودة هنا. المراجعة لا تزيل الخطأ، وتصحيح القيد يتم يدويًا.", "Rules check balance, accounts and periods for local entries. Acknowledging a finding does not clear it. Corrections are manual.")}</p>
-          <p>{t("المحاكاة لا تشغّل ذكاءً اصطناعيًا أو تدقيقًا فعليًا.", "The simulation performs no AI or live audit.")}</p>
-          {findings(state).length ? <ul className="trial-list">{findings(state).map(({ entry, rule, acknowledged }) => <li key={entry.id + rule}>
-            <div><strong>{entry.reference}</strong><small>{t(...messages[rule])}</small></div>
-            <div className="trial-actions"><button className="trial-text" onClick={() => openJournal(entry.id)}>{t("فتح القيد", "Open entry")}</button>
-              <button className="trial-secondary" disabled={busy || acknowledged} onClick={() => void apply(trial => acknowledge(trial, entry.id, rule))}>
-                {acknowledged ? t("تمت المراجعة · الملاحظة قائمة", "Acknowledged · issue remains") : t("محاكاة المراجعة", "Acknowledge finding")}</button></div>
-          </li>)}</ul> : <p className="trial-empty">{t("لا توجد ملاحظات من الفحوص الحالية.", "No findings from the current checks.")}</p>}
-        </section>}
+        <aside id="workspace-guide" className="v2-assistant" data-mobile={guideMobile}>
+          <div className="v2-assistant-bar"><button className="v2-guide-toggle trial-text" aria-label={t("طي أو فتح المساعد","Toggle accounting guide")} aria-expanded={!guideCollapsed} aria-controls="guide-content" onClick={()=>setGuideCollapsed(!guideCollapsed)}>
+            {guideCollapsed?<PanelRightOpen aria-hidden/>:<PanelRightClose aria-hidden/>}<span>{t("مساعدك المحاسبي","Accounting guide")}</span></button>
+            <button className="v2-close-mobile trial-text" onClick={()=>setGuideMobile(false)} aria-label={t("إغلاق المساعدة","Close help")}><X aria-hidden/></button></div>
+          <div id="guide-content"><Guide view={screen} report={report} detail={context||(selectedOperation&&screen==="operations"?localized(t,selectedOperation.reason):undefined)}
+            status={entryViews&&opened?formatStatus(opened.status):undefined} t={t}/><Glossary t={t}/></div>
+        </aside>
       </div>
     </>}
-    <footer className="trial-footer"><p>{t("الحفظ مرتبط بملف المتصفح. مسح بيانات الموقع، أو إغلاق التصفح الخاص، قد يمحو التجربة. مفيش نسخ احتياطي تلقائي.", "Data belongs to this browser profile. Clearing site data or closing private browsing can erase the trial. There are no automatic backups.")}</p>
-      {company && <button className="trial-secondary" disabled={busy} onClick={() => {
-        if (window.confirm(t("هيتم مسح كل الشركات والقيود والمرفقات التجريبية من هذا المتصفح. متابعة؟", "Remove every local example company, entry and attachment?")))
-          void apply(() => {}, () => { clearSelection(); setShowCompany(false); go("overview"); }, true);
-      }}>{t("إعادة ضبط التجربة", "Reset trial")}</button>}</footer>
+    <footer className="trial-footer"><p>{t("البيانات محفوظة في المتصفح. مسح بيانات الموقع قد يمحو التجربة. لا يوجد نسخ احتياطي تلقائي.","Records live in this browser. Clearing site data can erase the trial. There are no automatic backups.")}</p>
+      {company&&<button className="trial-secondary" disabled={busy} onClick={()=>{
+        if(window.confirm(t("امسح كل الشركات والقيود التجريبية من هذا المتصفح؟","Remove every example company and journal from this browser?")))
+          void apply(()=>{},()=>{setWizard(false);setPeriod("");navigate("dashboard");},true);
+      }}>{t("إعادة ضبط التجربة","Reset trial")}</button>}</footer>
   </main>;
+}
+
+function Dashboard({state,company,accounts,entries,period,periods,mode,english,t,navigate,onPeriod,open}:{
+  state:Trial;company:NonNullable<ReturnType<typeof activeCompany>>;accounts:Account[];entries:JournalEntry[];period:string;periods:Trial["financialPeriods"];
+  mode:ExperienceMode;english:boolean;t:Translate;navigate:(view:View,report?:ReportView,template?:string)=>void;onPeriod:(id:string)=>void;open:(id:string)=>void;
+}) {
+  const data=useMemo(()=>sandboxReports(state,period,"","dashboard",english),[state,period,english]);
+  const completed=milestones(state);
+  const incomplete=completed.findIndex(item=>!item);
+  const visible=period?entries.filter(entry=>entry.periodId===period):entries;
+  const last=periods.find(item=>item.id===period);
+  const next=incomplete>=0?steps[incomplete]:undefined;
+  return <>
+    <section className="trial-card v2-dashboard-intro">
+      <div><p className="trial-kicker">{t("دفاتر الشركة","Company books")} · EGP</p><h2>{t("تابع أرقام شركتك","Your company at a glance")}</h2>
+        <p>{company.activity} · {last?.name??company.year}</p></div>
+      <label>{t("الفترة المالية","Financial period")}<select value={period} onChange={event=>onPeriod(event.target.value)}>
+        <option value="">{t("السنة كاملة","Full year")}</option>{periods.map(item=><option key={item.id} value={item.id}>{item.name} · {item.status==="CLOSED"?t("مقفلة","Closed"):t("مفتوحة","Open")}</option>)}</select></label>
+      <div className="trial-actions"><button onClick={()=>navigate(mode==="guided"?"operations":"journal")}>
+        <Plus aria-hidden/>{mode==="guided"?t("عملية مالية جديدة","New financial operation"):t("قيد يومية جديد","New journal entry")}</button>
+        <button className="trial-secondary" onClick={()=>navigate("reports")}>{t("فتح التقارير","Open reports")}</button></div>
+    </section>
+    <section className="trial-card v2-dashboard-metrics"><header><h2>{t("الأداء والمركز المالي","Performance and financial position")}</h2><span>EGP</span></header>
+      <Numbers metrics={data.metrics}/><CashSnapshot {...{accounts,entries,t}} through={last?.endsAt}/></section>
+    <section className="v2-shortcuts">
+      {([[t("بانتظار المراجعة","Awaiting review"),visible.filter(item=>item.status==="PENDING_APPROVAL").length,"review"],
+        [t("قيود مرحّلة","Posted journals"),visible.filter(isLedgerEntry).length,"posting"],
+        [t("ملاحظات Guardian","Guardian findings"),findings(state).filter(item=>!period||item.entry.periodId===period).length,"guardian"]] as const).map(([label,count,view])=>
+        <button key={view} className="trial-secondary" onClick={()=>navigate(view)}><span><b>{count}</b>{label}</span><ArrowLeft aria-hidden/></button>)}
+    </section>
+    {(mode==="guided"||next)&&<section className="trial-card v2-next"><header><div><h2>{t("تبدأ منين؟","Where do I start?")}</h2>
+      <p>{next?localized(t,next[0]):t("الرحلة مكتملة. تابع نشاطك أو راجع التقارير.","The journey is complete. Review activity or explore the reports.")}</p></div>
+      <button className="trial-secondary" onClick={()=>navigate(next?.[1]??"setup",next?.[2],incomplete===3?"cash-sale":incomplete===4?"expense":undefined)}>
+        {t("افتح الخطوة","Open next step")}<ArrowLeft aria-hidden/></button></header>
+      <progress max={completed.length} value={completed.filter(Boolean).length} aria-label={t("تقدم الإعداد","Setup progress")}/></section>}
+    <Trends {...{state,t,period}}/>
+    <ActivityLog {...{state,t,open}} limit={5}/>
+  </>;
+}
+
+function Journals({state,entries,accounts,screen,opened,busy,t,apply,mode,save,select,navigate,openLedger,describe}:{
+  state:Trial;entries:JournalEntry[];accounts:Account[];screen:View;opened?:JournalEntry;busy:boolean;t:Translate;apply:Apply;mode:ExperienceMode;
+  save:(draft:DraftValues)=>void;select:(id:string)=>void;navigate:(view:View,report?:ReportView)=>void;openLedger:(id:string)=>void;describe:(lines:EditableLine[])=>void;
+}) {
+  const [search,setSearch]=useState("");
+  const [filter,setFilter]=useState("");
+  const [confirm,setConfirm]=useState("");
+  const [create,setCreate]=useState(screen==="opening"||mode==="professional");
+  const company=activeCompany(state)!;
+  const docs=state.documents.filter(item=>item.organizationId===state.companyId);
+  const isOpening=screen==="opening";
+  const opening=entries.find(entry=>entry.source==="OPENING");
+  const detail=opened??(isOpening?opening:undefined);
+  const status=(key:string)=>statusNames[key]?localized(t,statusNames[key]):key;
+  const selectable=entries.filter(entry=>(screen==="review"?["PENDING_APPROVAL","DRAFT"].includes(entry.status):screen==="posting"?["APPROVED","POSTED","REVERSED"].includes(entry.status):true)&&
+    (!filter||entry.status===filter)&&(entry.reference+" "+entry.memo).toLowerCase().includes(search.trim().toLowerCase())).reverse();
+  const editor={accounts,documents:docs,company,busy,t,state,explain:describe,save};
+  const flow=[["DRAFT",t("مسودة","Draft")],["PENDING_APPROVAL",t("قيد المراجعة","In review")],["APPROVED",t("اعتماد تجريبي","Simulated approval")],["POSTED",t("ترحيل","Posted")]];
+  const phase=flow.findIndex(([key])=>key===detail?.status);
+  return <>
+    {!isOpening&&<section className="trial-card"><header><div><h2>{localized(t,viewNames[screen])}</h2>
+      <p>{screen==="review"?t("راجع الحسابات والمبالغ قبل الاعتماد التجريبي.","Check the accounts and amounts before simulated approval."):screen==="posting"
+        ?t("رحّل القيود المعتمدة أو افتح قيدًا مرحّلًا لعكسه.","Post an approved journal or open a posted one to reverse it."):t("إدارة المسودات والقيود المرحّلة في دفتر الشركة.","Manage draft and posted journals in this company.")}</p></div>
+      {screen==="journal"&&<div className="trial-actions"><button className="trial-secondary" onClick={()=>{select("");setCreate(true);}}>{t("قيد جديد","New entry")}</button>
+        <button className="trial-text" onClick={()=>navigate("operations")}>{t("عملية مبسطة","Quick transaction")}</button></div>}</header>
+      <div className="trial-fields"><label>{t("بحث بالمرجع أو البيان","Search by reference or memo")}<input value={search} onChange={event=>setSearch(event.target.value)}/></label>
+        <label>{t("حالة القيد","Journal status")}<select value={filter} onChange={event=>setFilter(event.target.value)}><option value="">{t("كل الحالات","All statuses")}</option>
+          {[...flow,["REVERSED",t("معكوس","Reversed")]].map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label></div>
+      {selectable.length?<ul className="trial-list v2-journal-list">{selectable.map(entry=><li key={entry.id}>
+        <button className="trial-text" aria-pressed={entry.id===detail?.id} onClick={()=>{select(entry.id);setConfirm("");}}>{entry.reference} · {entry.memo}</button>
+        <small dir="ltr">{entry.date}</small><span className="v2-badge" data-state={entry.status}>{status(entry.status)}</span>
+      </li>)}</ul>:<p className="trial-empty">{t("لا توجد قيود مطابقة في هذه القائمة.","There are no matching journals in this list.")}</p>}
+    </section>}
+    {detail?<section className="trial-card" data-entry="detail" key={detail.id}>
+      <header><div><h2>{detail.reference} · {status(detail.status)}</h2><p>{detail.date} · {detail.memo}</p></div>
+        {!isOpening&&<button className="trial-secondary" onClick={()=>{select("");setConfirm("");}}>{t("إغلاق التفاصيل","Close details")}</button>}</header>
+      <ol className="v2-lifecycle">{flow.map(([key,label],index)=><li key={key} data-complete={index<=phase||detail.status==="REVERSED"}>{label}</li>)}</ol>
+      <div className="trial-table" tabIndex={0}><table><thead><tr><th>{t("الحساب","Account")}</th><th>{t("مدين","Debit")}</th><th>{t("دائن","Credit")}</th><th>{t("التفاصيل","Details")}</th></tr></thead>
+        <tbody>{detail.lines.map(line=><tr key={line.id}><td>{accountName(accounts.find(item=>item.id===line.accountId))}</td><td dir="ltr">{decimal(line.debitMinor)}</td><td dir="ltr">{decimal(line.creditMinor)}</td>
+          <td><button className="trial-text" onClick={()=>openLedger(line.accountId)}>{t("الأستاذ","Ledger")}</button></td></tr>)}</tbody></table></div>
+      <Impact {...{accounts,t,state}} lines={detail.lines.map(line=>({accountId:line.accountId,debit:decimal(line.debitMinor),credit:decimal(line.creditMinor)}))} posted={isLedgerEntry(detail)} date={detail.date}/>
+      <div className="trial-actions">
+        {detail.reversalOfId&&<button className="trial-secondary" onClick={()=>select(detail.reversalOfId!)}>{t("القيد الأصلي","Original entry")}</button>}
+        {detail.reversedById&&<button className="trial-secondary" onClick={()=>select(detail.reversedById!)}>{t("القيد العكسي","Reversal entry")}</button>}
+        {detail.sourceDocumentId&&<button className="trial-secondary" onClick={()=>navigate("documents")}>{t("عرض مرفق العينة","Show sample attachment")}</button>}
+        {detail.status==="DRAFT"&&<button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"submit"))}>{t("إرسال للمراجعة","Submit for review")}</button>}
+        {detail.status==="PENDING_APPROVAL"&&<>
+          <button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"approve"))}>{t("محاكاة الاعتماد","Simulate approval")}</button>
+          <button className="trial-secondary" disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"return"))}>{t("إرجاع لمسودة","Return to draft")}</button></>}
+        {detail.status==="APPROVED"&&confirm!==detail.id&&<button disabled={busy} onClick={()=>setConfirm(detail.id)}>{t("ترحيل القيد","Post entry")}</button>}
+        {isLedgerEntry(detail)&&<><button className="trial-secondary" onClick={()=>openLedger(detail.lines[0].accountId)}>{t("عرض دفتر الأستاذ","View general ledger")}</button>
+          <button className="trial-secondary" onClick={()=>navigate("reports","trial")}>{t("عرض ميزان المراجعة","View trial balance")}</button>
+          <button className="trial-secondary" onClick={()=>navigate("reports","position")}>{t("عرض أثر العملية على القوائم","View statement impact")}</button></>}
+      </div>
+      {detail.status==="APPROVED"&&confirm===detail.id&&<div className="v2-callout">
+        <p>{t("ترحيل القيد يحدّث دفاتر الشركة وتقاريرها. راجع الأطراف والتاريخ قبل التأكيد.","Posting updates the company ledger and reports. Check both sides and the date before confirming.")}</p>
+        <div className="trial-actions"><button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"post"),()=>setConfirm(""))}>{t("أكد الترحيل","Confirm posting")}</button>
+        <button className="trial-secondary" onClick={()=>setConfirm("")}>{t("إلغاء","Cancel")}</button></div>
+      </div>}
+      {detail.status==="DRAFT"&&detail.source!=="REVERSAL"&&<DraftEditor key={detail.id+":"+detail.revision} original={detail} opening={detail.source==="OPENING"} {...editor}/>}
+      {detail.status==="POSTED"&&detail.source!=="REVERSAL"&&!entries.some(entry=>entry.reversalOfId===detail.id)&&<details className="v2-glossary">
+        <summary>{t("إنشاء قيد عكسي","Create reversal")}</summary>
+        <form className="trial-fields" onSubmit={event=>onForm(event,form=>{
+          let id="";void apply(next=>{id=draftReversal(next,detail.id,value(form,"date"),value(form,"reason")).id;},()=>select(id));
+        })}><label>{t("تاريخ العكس","Reversal date")}<input name="date" type="date" required defaultValue={detail.date}/></label>
+          <label>{t("سبب العكس","Reversal reason")}<input name="reason" maxLength={240} required/></label>
+          <button className="trial-secondary" disabled={busy}>{t("مسودة قيد عكسي","Draft reversal")}</button></form>
+      </details>}
+    </section>:(isOpening||screen==="journal"&&create)&&<section className="trial-card">
+      <h2>{isOpening?t("قيد افتتاحي","Opening entry"):t("قيد يومية جديد","New journal entry")}</h2>
+      <p>{isOpening?t("أدخل الأرصدة الفعلية في أول يوم للشركة عن طريق حسابات المركز المالي.","Enter beginning balances through balance sheet accounts on the opening date."):t("الحفظ ينشئ مسودة. الاعتماد تجريبي والترحيل يحتاج تأكيدًا.","Saving creates a draft. Approval is simulated and posting requires confirmation.")}</p>
+      {accounts.filter(item=>item.active&&item.postingAllowed).length<2&&<button className="trial-secondary" onClick={()=>navigate("accounts")}>{t("جهّز حسابين قابلين للترحيل","Set up two posting accounts")}</button>}
+      <DraftEditor opening={isOpening} {...editor}/>
+    </section>}
+  </>;
 }

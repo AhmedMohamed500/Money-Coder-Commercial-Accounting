@@ -110,6 +110,9 @@ export interface ReviewCase {
   timeline: Array<{ id: string; label: string; at: string; actor: string }>;
 }
 
+export type TrialAccountRole = "cash" | "bank" | "receivable" | "payable" | "revenue" | "capital" | "expense"
+  | "rent" | "salaries" | "utilities" | "fixed" | "loan" | "accrued" | "prepaid" | "depreciation" | "accumulated";
+
 export interface Account {
   id: string;
   organizationId: OrganizationId;
@@ -125,6 +128,7 @@ export interface Account {
   postingAllowed: boolean;
   active: boolean;
   openingBalanceMinor: MoneyMinor;
+  trialRole?: TrialAccountRole;
 }
 
 export interface JournalLine {

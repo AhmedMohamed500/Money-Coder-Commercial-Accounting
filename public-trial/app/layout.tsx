@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import "./style.css";
+import "./guided.css";
 
 export const metadata: Metadata = {
   title: "Money Coder | Accounting Sandbox",

@@ -1,6 +1,7 @@
 import { assertOpenPeriod, assertPostingAccounts, assertUniqueJournalReference, assertValidJournalLines, isLedgerEntry } from "@/application/accounting/rules";
 import type { AccountClass, FinancialStatementGroup, NormalBalance } from "@/domain/accounting/types";
-import type { Account, JournalEntry, LedgerState } from "@/domain/demo/types";
+import type { Account, JournalEntry, LedgerState, TrialAccountRole } from "@/domain/demo/types";
+import type { GuidedPreferences } from "./guidance";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -10,6 +11,7 @@ export type Trial = LedgerState & {
   documents: { id: string; organizationId: string; kind: AttachmentKind; createdAt: string }[];
   history: { id: string; organizationId: string; entryId?: string; action: string; at: string }[];
   acknowledgements: { organizationId: string; entryId: string; rule: string; revision: number }[];
+  guided?: GuidedPreferences;
 };
 export const emptyTrial = (): Trial => ({ version: 1, revision: 0, companyId: "", locale: "ar", companies: [], documents: [], history: [], acknowledgements: [], accounts: [], financialPeriods: [], journals: [] });
 export const classes = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"] as const;
@@ -63,7 +65,7 @@ export function createCompany(state: Trial, input: { name: string; activity: str
   }
 }
 
-export type AccountInput = { id?: string; code: string; name: string; type: AccountClass; normalBalance: NormalBalance; parentId?: string; postable: boolean; active: boolean };
+export type AccountInput = { id?: string; code: string; name: string; type: AccountClass; normalBalance: NormalBalance; parentId?: string; postable: boolean; active: boolean; trialRole?: TrialAccountRole | null };
 export function saveAccount(state: Trial, input: AccountInput) {
   const organizationId = company(state).id;
   const accounts = state.accounts.filter(item => item.organizationId === organizationId);
@@ -80,9 +82,10 @@ export function saveAccount(state: Trial, input: AccountInput) {
   if (used && (code !== original.code || input.name.trim() !== original.name || input.type !== original.type || input.normalBalance !== original.normalBalance ||
     input.parentId !== original.parentId || input.postable !== original.postingAllowed)) fail("POSTED_ACCOUNT");
   const contra = normal[input.type] !== input.normalBalance;
+  const statementGroup = used ? original.statementGroup : input.type === "ASSET" && ["fixed", "accumulated"].includes(input.trialRole ?? "") ? "NON_CURRENT_ASSET" : groups[input.type];
   const account: Account = { id: original?.id ?? id(), organizationId, code, name: input.name.trim(), type: input.type, parentId: parent?.id,
-    level: parent ? parent.level + 1 : 0, normalBalance: input.normalBalance, contra, statementGroup: groups[input.type], statementSign: contra ? -1 : 1,
-    postingAllowed: input.postable, active: input.active, openingBalanceMinor: 0 };
+    level: parent ? parent.level + 1 : 0, normalBalance: input.normalBalance, contra, statementGroup, statementSign: contra ? -1 : 1,
+    postingAllowed: input.postable, active: input.active, openingBalanceMinor: 0, trialRole: input.trialRole === undefined ? original?.trialRole : input.trialRole ?? undefined };
   if (original) state.accounts[state.accounts.indexOf(original)] = account; else state.accounts.push(account);
   event(state, organizationId, original ? "ACCOUNT_UPDATED" : "ACCOUNT_ADDED");
   return account;
