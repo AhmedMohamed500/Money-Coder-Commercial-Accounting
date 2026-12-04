@@ -1,5 +1,5 @@
 import type { AccountingPermissionSet, FinancialPeriod } from "@/domain/accounting/types";
-import type { Account, DemoRole, DemoState, JournalEntry, JournalLine, OrganizationId } from "@/domain/demo/types";
+import type { Account, DemoRole, LedgerState, JournalEntry, JournalLine, OrganizationId } from "@/domain/demo/types";
 
 const permissions: Record<DemoRole, AccountingPermissionSet> = {
   COMPANY_OWNER: { view: true, create: false, edit: false, review: true, approve: true, post: false, reverse: false },
@@ -36,7 +36,7 @@ export function assertValidJournalLines(lines: JournalLine[]) {
   if (debit <= 0) throw new Error("لا يمكن إنشاء قيد عديم القيمة.");
 }
 
-export function assertPostingAccounts(state: DemoState, organizationId: OrganizationId, lines: JournalLine[]) {
+export function assertPostingAccounts(state: LedgerState, organizationId: OrganizationId, lines: JournalLine[]) {
   for (const line of lines) {
     const account = state.accounts.find(item => item.id === line.accountId && item.organizationId === organizationId);
     if (!account) throw new Error("أحد الحسابات لا يخص الشركة الحالية.");
@@ -45,19 +45,19 @@ export function assertPostingAccounts(state: DemoState, organizationId: Organiza
   }
 }
 
-export function financialPeriodForDate(state: DemoState, organizationId: OrganizationId, date: string): FinancialPeriod {
+export function financialPeriodForDate(state: LedgerState, organizationId: OrganizationId, date: string): FinancialPeriod {
   const period = state.financialPeriods.find(item => item.organizationId === organizationId && date >= item.startsAt && date <= item.endsAt);
   if (!period) throw new Error("لا توجد فترة مالية تغطي تاريخ القيد.");
   return period;
 }
 
-export function assertOpenPeriod(state: DemoState, organizationId: OrganizationId, date: string): FinancialPeriod {
+export function assertOpenPeriod(state: LedgerState, organizationId: OrganizationId, date: string): FinancialPeriod {
   const period = financialPeriodForDate(state, organizationId, date);
   if (period.status !== "OPEN") throw new Error(`الفترة المالية ${period.name} مقفلة ولا تقبل الترحيل.`);
   return period;
 }
 
-export function assertUniqueJournalReference(state: DemoState, organizationId: OrganizationId, reference: string, excludingId?: string) {
+export function assertUniqueJournalReference(state: LedgerState, organizationId: OrganizationId, reference: string, excludingId?: string) {
   if (state.journals.some(entry => entry.organizationId === organizationId && entry.id !== excludingId && entry.reference.toLocaleLowerCase() === reference.toLocaleLowerCase())) {
     throw new Error("مرجع القيد مستخدم بالفعل داخل هذه الشركة.");
   }

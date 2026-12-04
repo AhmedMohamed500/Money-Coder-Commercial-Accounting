@@ -1,7 +1,7 @@
 import { isLedgerEntry } from "@/application/accounting/rules";
 import { buildAccountBalances, buildDemoReport, buildPeriodTrialBalance, statementBalance } from "@/application/demo/reporting";
 import type { FinancialPeriod } from "@/domain/accounting/types";
-import { sumJournalSide, type Account, type DemoState, type JournalEntry } from "@/domain/demo/types";
+import { sumJournalSide, type Account, type JournalEntry, type LedgerState } from "@/domain/demo/types";
 
 export const trialColumns = [
   "openingDebitMinor", "openingCreditMinor",
@@ -9,7 +9,7 @@ export const trialColumns = [
   "closingDebitMinor", "closingCreditMinor",
 ] as const;
 
-export function buildReportCenter(state: DemoState, organizationId: string, period?: FinancialPeriod) {
+export function buildReportCenter(state: LedgerState, organizationId: string, period?: FinancialPeriod) {
   const selected = period?.organizationId === organizationId ? period : undefined;
   const range = selected ? { from: selected.startsAt, to: selected.endsAt } : undefined;
   const ledgerEntries = state.journals

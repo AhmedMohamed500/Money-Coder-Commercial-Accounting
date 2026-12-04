@@ -212,6 +212,8 @@ export interface DemoState {
   audit: Array<{ id: string; organizationId?: OrganizationId; action: string; actor: string; at: string }>;
 }
 
+export type LedgerState = Pick<DemoState, "accounts" | "financialPeriods" | "journals">;
+
 export interface TrialBalanceRow {
   account: Account;
   debitMinor: MoneyMinor;

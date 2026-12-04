@@ -1,4 +1,4 @@
-import type { Account, DemoReport, DemoState, OrganizationId, TrialBalanceRow } from "@/domain/demo/types";
+import type { Account, DemoReport, LedgerState, OrganizationId, TrialBalanceRow } from "@/domain/demo/types";
 import { isLedgerEntry, naturalSignedBalance } from "@/application/accounting/rules";
 
 export interface AccountBalance {
@@ -13,7 +13,7 @@ export function statementBalance({ account, balanceMinor }: AccountBalance) {
   return balanceMinor * account.statementSign;
 }
 
-export function buildAccountBalances(state: DemoState, organizationId: OrganizationId, range?: { from?: string; to?: string }): AccountBalance[] {
+export function buildAccountBalances(state: LedgerState, organizationId: OrganizationId, range?: { from?: string; to?: string }): AccountBalance[] {
   const accounts = state.accounts.filter(account => account.organizationId === organizationId);
   const totals = new Map<string, { debit: number; credit: number }>();
   for (const entry of state.journals.filter(item => item.organizationId === organizationId && isLedgerEntry(item) && (!range?.from || item.date >= range.from) && (!range?.to || item.date <= range.to))) {
@@ -31,7 +31,7 @@ export function buildAccountBalances(state: DemoState, organizationId: Organizat
   });
 }
 
-export function buildDemoReport(state: DemoState, organizationId: OrganizationId, range?: { from?: string; to?: string }): DemoReport {
+export function buildDemoReport(state: LedgerState, organizationId: OrganizationId, range?: { from?: string; to?: string }): DemoReport {
   const accounts = state.accounts.filter(account => account.organizationId === organizationId);
   const balances = buildAccountBalances(state, organizationId, range);
 
@@ -69,7 +69,7 @@ export interface PeriodTrialBalanceRow {
   closingCreditMinor: number;
 }
 
-export function buildPeriodTrialBalance(state: DemoState, organizationId: OrganizationId, from: string, to: string): PeriodTrialBalanceRow[] {
+export function buildPeriodTrialBalance(state: LedgerState, organizationId: OrganizationId, from: string, to: string): PeriodTrialBalanceRow[] {
   const opening = buildAccountBalances(state, organizationId, { to: previousDate(from) });
   const movement = buildAccountBalances(state, organizationId, { from, to });
   return state.accounts.filter(account => account.organizationId === organizationId && account.postingAllowed).map(account => {

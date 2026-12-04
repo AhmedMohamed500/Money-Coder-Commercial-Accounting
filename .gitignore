@@ -27,6 +27,7 @@ Thumbs.db
 *.log
 *.tsbuildinfo
 /test-artifacts
+/.public-trial-build-*/
 /.edge-test
 /.cache/local-postgres
 
