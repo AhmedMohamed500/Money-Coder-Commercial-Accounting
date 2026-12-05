@@ -110,7 +110,8 @@ export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; a
         <p>{remote ? t("الدفعة صالحة للتقديم إلى المراجع.", "The batch is ready for independent review.") :
           t("الدفعة اجتازت التحقق. لو وافقت، تُحفظ الدفعة كاملة للشركة المختارة.", "Validation passed. Approve to save the entire batch to the selected company.")}</p>
         <label className="inventory-check"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)}/>
-          {t("راجعت البيانات وأوافق على الحفظ التجريبي", "I reviewed the fictional batch and approve saving it")}</label>
+          {remote ? t("راجعت الصفوف الافتراضية وأريد تقديمها للمراجعة", "I checked the fictional rows and want to submit them for review") :
+            t("راجعت البيانات وأوافق على الحفظ التجريبي", "I reviewed the fictional batch and approve saving it")}</label>
         <button type="button" disabled={busy || working || !approved} onClick={() => void saveBatch(review.batch)}>
           {remote ? t("تقديم الدفعة للمراجعة", "Stage batch for review") : t("حفظ دفعة الترحيل", "Save import batch")}</button>
       </>}

@@ -144,7 +144,7 @@ export async function runCommercialPilotBrowser({ app, company, staff, companyId
       buffer: Buffer.from("code,name,class\nV52-810,Synthetic V5.2 migration account,EXPENSE\n"),
     });
     await owner.getByRole("button", { name: "Validate without saving", exact: true }).click();
-    await owner.getByLabel("I reviewed the fictional batch and approve saving it", { exact: true }).check();
+    await owner.getByLabel("I checked the fictional rows and want to submit them for review", { exact: true }).check();
     await owner.screenshot({ path: path.join(output, "pilot-v52-excel-preview.png"), fullPage: true });
     await owner.getByRole("button", { name: "Stage batch for review", exact: true }).click();
     await owner.getByText("Batch staged for independent approval.", { exact: true }).waitFor();

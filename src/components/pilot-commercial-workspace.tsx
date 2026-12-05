@@ -72,13 +72,13 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument, 
         {data.syntheticImport && <button type="button" className="trial-secondary" aria-pressed={showImport} onClick={() => { setShowImport(true); setInventory(false); }}>
           {t("ترحيل Excel الاختباري", "Synthetic Excel Bridge")}</button>}
         <Link className="trial-secondary" href={`${root}?lang=${english ? "en" : "ar"}`}>{t("الأستاذ والتقارير", "Ledger and reports")}</Link>
-        <Link className="trial-secondary" href={`${root}/commercial?lang=${english ? "ar" : "en"}${focusDocument ? `&document=${focusDocument}` : ""}`}>{english ? "العربية" : "English"}</Link>
+        <Link className="trial-secondary" href={`${root}/commercial?lang=${english ? "ar" : "en"}${showImport ? "&panel=imports" : focusDocument ? `&document=${focusDocument}` : ""}`}>{english ? "العربية" : "English"}</Link>
         <button type="button" className="trial-secondary" aria-pressed={!professional} onClick={() => setProfessional(false)}>{t("الوضع المبسط", "Guided mode")}</button>
         <button type="button" className="trial-secondary" aria-pressed={professional} onClick={() => setProfessional(true)}>{t("الوضع الاحترافي", "Professional mode")}</button>
       </div>
     </header>
     {!professional && <aside className="v41-guide"><strong>{t("مساعدك المحاسبي", "Accounting guide")}</strong>
-      <p>{t("أضف طرفًا، ثم احفظ الفاتورة لعرض القيد. مستخدم آخر مخوّل يعتمد المستند، وبعد الترحيل يظهر الرصيد في التقارير.", "Add a party, then save the invoice to preview its journal. An authorized second person approves it. Posting updates the reports.")}</p></aside>}
+      <p>{showImport ? t("اختر القالب وراجع الأعمدة والصفوف الافتراضية. قدّم الدفعة لمراجع مستقل قبل حفظها في الشركة.", "Select a template and check the fictional rows. Submit the batch for independent review before saving it to the company.") : t("أضف طرفًا، ثم احفظ الفاتورة لعرض القيد. مستخدم آخر مخوّل يعتمد المستند، وبعد الترحيل يظهر الرصيد في التقارير.", "Add a party, then save the invoice to preview its journal. An authorized second person approves it. Posting updates the reports.")}</p></aside>}
     {saved && <p role="status" className="v41-guide">{t("تم الحفظ في دفتر الشركة.", "Saved in the company ledger.")}</p>}
     {failure && <p role="alert" className="v41-error">{messages[failure] ? localized(t, messages[failure]) : t("تعذر تنفيذ العملية. حدّث البيانات وحاول مرة أخرى.", "The action could not finish. Refresh and retry.")}</p>}
     {inventory && data.grants.control && data.warehouseMembers.length > 0 && warehouses.length > 0 && <section className="trial-card">
