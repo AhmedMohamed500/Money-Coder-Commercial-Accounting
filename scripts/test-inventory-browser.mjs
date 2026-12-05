@@ -90,8 +90,13 @@ try {
   const [download] = await Promise.all([desktop.waitForEvent("download"), button(desktop, "Export CSV").click()]);
   await download.saveAs(join(folder, "inventory-reconciliation.csv"));
   assert.match(await readFile(join(folder, "inventory-reconciliation.csv"), "utf8"), /"5600\.00","5600\.00","0\.00"/);
-  await desktop.pdf({ path: join(folder, "inventory-reconciliation.pdf"), format: "A4", printBackground: true });
-  assert.match((await readFile(join(folder, "inventory-reconciliation.pdf"))).subarray(0, 5).toString(), /%PDF/);
+  await desktop.emulateMedia({ media: "print" });
+  assert.ok(await report.isVisible(), "The reconciliation table must remain visible in print mode");
+  assert.ok(await button(desktop, "Export CSV").isHidden(), "Export controls must stay out of the printed report");
+  const printed = await desktop.pdf({ path: join(folder, "inventory-reconciliation.pdf"), format: "A4", printBackground: true });
+  assert.match(printed.subarray(0, 5).toString(), /%PDF/);
+  assert.ok(printed.length > 4000, "PDF must contain the printed report, not a blank page");
+  await desktop.emulateMedia({ media: "screen" });
   await screenshot(desktop, "desktop-inventory-reconciliation.png");
 
   const mobile = await context(390, 844);

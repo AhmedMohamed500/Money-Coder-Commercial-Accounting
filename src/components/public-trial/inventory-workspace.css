@@ -24,11 +24,16 @@
   .inventory-nav button { flex: 1 1 42%; justify-content: center; }
   .inventory-distribution li { grid-template-columns: minmax(60px, 1fr) minmax(56px, 1fr) auto; gap: 6px; }
 }
+@page inventory-report { margin: 12mm; }
 @media print {
-  body:has(.inventory-print) * { visibility: hidden; }
-  body:has(.inventory-print) .inventory-print, body:has(.inventory-print) .inventory-print * { visibility: visible; }
-  body:has(.inventory-print) .inventory-print { position: absolute; inset: 0; border: 0; margin: 0; box-shadow: none; color: #000; background: #fff; }
+  body:has(.inventory-print) { background: #fff !important; }
+  body:has(.inventory-print) *:not(.inventory-print, .inventory-print *, :has(.inventory-print)) { display: none !important; }
+  body:has(.inventory-print) :is(main, .v2-layout, .v2-main, .v5-inventory, .pilot-commercial) {
+    display: block !important; inline-size: 100%; max-inline-size: none; margin: 0; padding: 0;
+  }
+  body:has(.inventory-print) .inventory-print { page: inventory-report; border: 0; margin: 0; box-shadow: none; color: #000; background: #fff; }
   body:has(.inventory-print) .inventory-report-controls, body:has(.inventory-print) .inventory-detail { display: none; }
   body:has(.inventory-print) .inventory-table { overflow: visible; }
   body:has(.inventory-print) .inventory-table th, body:has(.inventory-print) .inventory-table td { white-space: normal; }
+  body:has(.inventory-print) .inventory-table tr { break-inside: avoid; }
 }
