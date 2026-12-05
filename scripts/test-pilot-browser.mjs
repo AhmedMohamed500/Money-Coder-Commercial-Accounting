@@ -39,11 +39,12 @@ async function uploadSyntheticDocument(creator, dev, documents) {
 }
 
 export async function configurePilotOffice({ company, office, engagementPath }) {
+  await company.reload();
   await company.getByLabel("نطاق المحاسبة").selectOption("review");
   await submit(company, company.getByRole("button", { name: "حفظ نطاق محاسبة المكتب" }), engagementPath, "PATCH", 200);
   await office.reload();
   await office.locator("select[name=pilotMembership]").selectOption({ label: "Synthetic unrelated company" });
-  await office.getByLabel("النطاق", { exact: true }).selectOption("review");
+  await office.getByRole("combobox", { name: "النطاق", exact: true }).selectOption("review");
   await submit(office, office.getByRole("button", { name: "تعيين صلاحيات المحاسبة" }), engagementPath + "/staff", "POST", 201);
 }
 

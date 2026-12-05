@@ -10,7 +10,7 @@ import { PrismaClient } from "@prisma/client";
 import { resolvePostgresBinaries } from "local-postgres/core";
 import { start } from "local-postgres/tmp";
 import { chromium } from "playwright-core";
-import { configurePilotOffice, runPilotBrowser } from "./test-pilot-browser.mjs";
+import { runPilotBrowser } from "./test-pilot-browser.mjs";
 import { runCommercialPilotBrowser } from "./test-commercial-pilot-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -281,7 +281,14 @@ try {
       pilotResult = await runPilotBrowser({ app, documentApp, company, office, staff, companyId, engagementPath, database,
         output: path.join(root, "artifacts", "real-client-pilot-v1") });
     } else {
-      await configurePilotOffice({ company, office, engagementPath });
+      const scope = await company.request.patch(app.base + engagementPath, { timeout: 15_000,
+        data: { action: "PILOT_SCOPE", permissions: ["accounting:view", "accounting:review"] } });
+      assert.equal(scope.status(), 200, "Owner grants the Pilot review scope");
+      const member = await database.organizationMembership.findFirstOrThrow({ where: { organizationId: officeId, user: { email: staffEmail }, status: "ACTIVE" }, select: { id: true } });
+      const assignment = await office.request.post(app.base + engagementPath + "/staff", { timeout: 15_000,
+        data: { mode: "ADD_ACCOUNTING", membershipId: member.id, permissions: ["accounting:view", "accounting:review"] } });
+      assert.equal(assignment.status(), 201, "Office assigns commercial review to its accountant");
+      console.log("PASS: owner grants scoped review and office assigns its accountant");
       const setup = await company.request.post(app.base + query + "/accounting", { data: { action: "setup", name: "Synthetic 2026", start: "2026-01-01", end: "2026-12-31" } });
       assert.equal(setup.status(), 200, "Persistent ledger fixture setup");
       const actor = await database.user.findUniqueOrThrow({ where: { email: companyEmail }, select: { id: true } });
