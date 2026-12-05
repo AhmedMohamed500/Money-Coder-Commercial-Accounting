@@ -37,6 +37,7 @@ export default async function CompanyPage({ params }: { params: Promise<{ id: st
       <div className="flex flex-wrap gap-2">
         <StatusPill complete={organization.onboardingStatus === "COMPLETE"} />
         {pilotEnabled() && grants.has("accounting:view") && <Link className="btn-secondary" href={`/company/${id}/accounting`}>فتح المحاسبة والتقارير</Link>}
+        {pilotEnabled() && grants.has("accounting:view") && <Link className="btn-secondary" href={`/company/${id}/accounting/commercial`}>فتح الدفتر التجاري</Link>}
       </div>
     </div>
     <CompanyWorkspace organization={{ ...organization, profile: organization.profile ?? null, legalDetails: organization.legalDetails ?? null,

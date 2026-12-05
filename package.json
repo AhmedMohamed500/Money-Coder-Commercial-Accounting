@@ -22,6 +22,7 @@
     "test:contracts": "vitest run tests/guardian-http-contract.test.ts",
     "mock:contracts": "tsx scripts/start-guardian-contract-mock.ts",
     "test:db": "node scripts/test-database.mjs",
+    "test:commercial-migration": "node scripts/test-commercial-migration.mjs",
     "test:staging": "node scripts/test-client-staging.mjs",
     "test:watch": "vitest",
     "test:visual": "node scripts/visual-smoke.mjs",

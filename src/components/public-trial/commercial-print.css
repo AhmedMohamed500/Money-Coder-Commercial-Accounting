@@ -1,0 +1,8 @@
+@media print {
+  body:has(.v41-printable) *:not(.v41-printable, .v41-printable *, :has(.v41-printable)) { display: none !important; }
+  body:has(.v41-printable) :is(main, .v2-layout, .v2-main, .pilot-commercial, .v4-commercial) { display: block !important; width: 100%; max-width: none; margin: 0; padding: 0; }
+  body:has(.v41-printable) .v41-printable { width: 100%; border: 0; box-shadow: none; background: white; color: black; }
+  body:has(.v41-printable) .v41-printable .v41-print-exclude { display: none; }
+  body:has(.v41-printable) .v41-printable .trial-table { overflow: visible; }
+  body:has(.v41-printable) .v41-printable tr { break-inside: avoid; }
+}

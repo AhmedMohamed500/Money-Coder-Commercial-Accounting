@@ -6,6 +6,7 @@ import { db } from "@/lib/db";
 import { pilotEnabled } from "@/lib/pilot-access";
 import { intersectPermissions, mergePermissions, validPermissions } from "@/lib/permissions";
 import { PilotOfficeTeam } from "@/components/pilot-team";
+import Link from "next/link";
 
 export default async function OfficePage({ params }: { params: Promise<{ id: string }> }) {
   const user = await requireUser();
@@ -41,6 +42,7 @@ export default async function OfficePage({ params }: { params: Promise<{ id: str
     <div className="mb-8 flex flex-wrap items-start justify-between gap-4">
       <div><p className="font-bold text-blue-700">مكتب محاسبة</p><h1 className="mt-1 text-3xl font-black">{office.tradeName || office.legalName}</h1><p className="muted mt-2">إدارة ملف المكتب والفريق وعلاقات العملاء.</p></div>
       <StatusPill complete={office.onboardingStatus === "COMPLETE"} />
+      {pilot && <Link className="btn-secondary" href={`/office/${id}/commercial`}>مراجعة عملاء المكتب</Link>}
     </div>
     <OfficeWorkspace office={{ ...office, profile: office.profile ?? null, addresses: office.addresses ?? [], memberships,
       officeEngagements, auditEvents: office.auditEvents ?? [] }} currentUserId={user.id}

@@ -1,10 +1,13 @@
-export const commercialKinds = ["sale", "purchase", "sales-credit", "purchase-return", "receipt", "payment", "transfer"] as const;
+export const commercialKinds = ["sale", "purchase", "sales-credit", "purchase-return", "receipt", "payment", "transfer", "opening-receivable", "opening-payable", "customer-advance", "supplier-advance", "apply-advance", "reversal"] as const;
 export type CommercialKind = typeof commercialKinds[number];
 export type PartyKind = "customer" | "supplier";
 export type Treasury = "cash" | "bank";
-export type CommercialAccount = Treasury | "receivable" | "payable" | "sales" | "purchases" | "inputTax" | "outputTax";
+export type CoreCommercialAccount = Treasury | "receivable" | "payable" | "sales" | "purchases" | "inputTax" | "outputTax";
+export type ExtensionAccount = "customerAdvance" | "supplierAdvance" | "openingEquity" | "collectionTax" | "withholdingTax";
+export type CommercialAccount = CoreCommercialAccount | ExtensionAccount;
 export type TaxTreatment = "exclusive" | "inclusive" | "exempt";
-export type CommercialParty = { id: string; kind: PartyKind; name: string };
+export type CommercialParty = { id: string; kind: PartyKind; name: string; termsDays?: number; creditLimitMinor?: number };
+export type SettlementAllocation = { invoiceId: string; amountMinor: number };
 export type InvoiceLine = { description: string; units: number; priceMinor: number; netMinor: number; taxMinor: number };
 export type CommercialDocument = {
   id: string;
@@ -22,16 +25,40 @@ export type CommercialDocument = {
   taxMinor: number;
   /** Applied to the invoice. A return can refund any remainder through treasury. */
   appliedMinor: number;
+  allocations?: SettlementAllocation[];
+  advanceId?: string;
+  reversalOfId?: string;
+  side?: PartyKind;
+  withheldMinor?: number;
+  settlementRateBps?: number;
 };
 export type CompanyCommercialBook = {
   version: 1;
   rateBps: number;
-  accounts: Record<CommercialAccount, string>;
+  accounts: Record<CoreCommercialAccount, string> & Partial<Record<ExtensionAccount, string>>;
+  settlementTax?: { receiptBps: number; paymentBps: number };
   parties: CommercialParty[];
   documents: CommercialDocument[];
 };
 export type InvoiceFormLine = { description: string; units: number; unitPrice: string };
+type Header = { reference: string; date: string };
+type AllocationInput = { invoiceId: string; amount: string };
 export type DocumentInput =
   | { kind: "sale" | "purchase"; reference: string; date: string; partyId: string; dueDate: string; lines: InvoiceFormLine[]; treatment: TaxTreatment }
-  | { kind: "sales-credit" | "purchase-return" | "receipt" | "payment"; reference: string; date: string; invoiceId: string; amount: string; treasury: Treasury }
-  | { kind: "transfer"; reference: string; date: string; amount: string; treasury: Treasury };
+  | (Header & { kind: "sales-credit" | "purchase-return"; invoiceId: string; amount: string; treasury: Treasury })
+  | (Header & { kind: "receipt" | "payment"; invoiceId: string; amount: string; treasury: Treasury; withTax?: boolean })
+  | (Header & { kind: "receipt" | "payment"; allocations: AllocationInput[]; treasury: Treasury; withTax?: boolean })
+  | (Header & { kind: "transfer"; amount: string; treasury: Treasury })
+  | (Header & { kind: "opening-receivable" | "opening-payable"; partyId: string; dueDate: string; amount: string })
+  | (Header & { kind: "customer-advance" | "supplier-advance"; partyId: string; amount: string; treasury: Treasury })
+  | (Header & { kind: "apply-advance"; advanceId: string; allocations: AllocationInput[] })
+  | (Header & { kind: "reversal"; reversalOfId: string });
+
+export type CommercialAction =
+  | { action: "initialize" | "upgrade" }
+  | { action: "add-party"; kind: PartyKind; name: string }
+  | { action: "party-terms"; id: string; termsDays: number; creditLimit: string }
+  | { action: "tax"; rate: string }
+  | { action: "settlement-tax"; receipt: string; payment: string }
+  | { action: "create"; document: DocumentInput }
+  | { action: "submit" | "approve" | "return" | "post" | "discard"; id: string; version: number };

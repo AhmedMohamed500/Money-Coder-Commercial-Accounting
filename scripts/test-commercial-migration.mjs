@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { cp, mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
+import path from "node:path";
+import { PrismaClient } from "@prisma/client";
+import { start } from "local-postgres/tmp";
+
+const root = process.cwd();
+assert.ok(!(await readdir(root)).some(name => name === ".env" || (name.startsWith(".env.") && name !== ".env.example")));
+await mkdir(path.join(root, ".cache"), { recursive: true });
+const fixture = await mkdtemp(path.join(root, ".cache", "commercial-migration-"));
+const migration = "20261205010000_commercial_v41";
+const host = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|USERPROFILE|HOME|TEMP|TMP|TMPDIR)$/i.test(name)));
+let postgres, db;
+
+function migrate(schema, dsn) {
+  assert.equal(new URL(dsn).hostname, "127.0.0.1");
+  const result = spawnSync(process.execPath, [path.join(root, "node_modules", "prisma", "build", "index.js"), "migrate", "deploy", "--schema", schema],
+    { cwd: root, env: { ...host, DATABASE_URL: dsn }, stdio: "inherit" });
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0);
+}
+
+try {
+  await cp(path.join(root, "prisma"), path.join(fixture, "prisma"), { recursive: true, filter: source => path.basename(source) !== migration });
+  postgres = await start({ host: "127.0.0.1", timeout: 0, prewarm: false, postgresOptions: process.platform === "win32" ? "-c unix_socket_directories=" : undefined,
+    postgres: { version: "17", strategy: "prefer-download", cacheDir: process.env.CLIENT_STAGING_PG_CACHE ?? path.join(root, ".cache", "local-postgres") } });
+  migrate(path.join(fixture, "prisma", "schema.prisma"), postgres.dsn);
+  db = new PrismaClient({ datasourceUrl: postgres.dsn });
+  const existing = await db.$transaction(async tx => {
+    const createUser = () => tx.user.create({ data: { email: `${randomUUID()}@migration-fixture.test`, displayName: "Synthetic migration user", passwordHash: "fixture" } });
+    const author = await createUser(), reviewer = await createUser();
+    const organization = await tx.organization.create({ data: { type: "COMMERCIAL_COMPANY", legalName: "Existing synthetic Pilot business", createdById: author.id,
+      memberships: { create: { userId: author.id, role: "COMPANY_OWNER" } } } });
+    const organizationId = organization.id;
+    const period = await tx.pilotPeriod.create({ data: { name: "Existing period", startsAt: new Date("2026-01-01"), endsAt: new Date("2026-12-31"),
+      book: { create: { currency: "EGP", openingDate: new Date("2026-01-01"), organization: { connect: { id: organizationId } } } } } });
+    const debit = await tx.pilotAccount.create({ data: { organizationId, code: "100", name: "Synthetic cash", class: "ASSET", normalSide: "DEBIT" } });
+    const credit = await tx.pilotAccount.create({ data: { organizationId, code: "300", name: "Synthetic capital", class: "EQUITY", normalSide: "CREDIT" } });
+    const journal = await tx.pilotJournal.create({ data: { organizationId, periodId: period.id, reference: "PRE-V41-POSTED", date: new Date("2026-01-02"),
+      description: "Existing synthetic posted journal", createdById: author.id } });
+    await tx.pilotJournalLine.createMany({ data: [{ organizationId, journalId: journal.id, accountId: debit.id, position: 1, debitMinor: 1234, creditMinor: 0 },
+      { organizationId, journalId: journal.id, accountId: credit.id, position: 2, debitMinor: 0, creditMinor: 1234 }] });
+    await tx.pilotJournal.update({ where: { id: journal.id }, data: { status: "SUBMITTED" } });
+    await tx.pilotJournal.update({ where: { id: journal.id }, data: { status: "APPROVED", reviewedById: reviewer.id } });
+    return tx.pilotJournal.update({ where: { id: journal.id }, data: { status: "POSTED", postedById: author.id, postedAt: new Date() }, include: { lines: { orderBy: { position: "asc" } } } });
+  });
+  migrate(path.join(root, "prisma", "schema.prisma"), postgres.dsn);
+  const retained = await db.pilotJournal.findUniqueOrThrow({ where: { id: existing.id }, include: { lines: { orderBy: { position: "asc" } } } });
+  assert.deepEqual(retained, existing);
+  assert.equal(await db.pilotCommercialBook.count(), 0);
+  assert.equal(await db.pilotCommercialDocument.count(), 0);
+  assert.equal(await db.organizationMembership.count({ where: { organizationId: existing.organizationId, role: "COMPANY_OWNER" } }), 1);
+  console.log("PASS: V4.1 applied after the Pilot migrations with an existing organization, membership, chart and posted journal; original 12.34 EGP remains unchanged");
+} finally {
+  await db?.$disconnect();
+  await postgres?.stop({ force: true });
+  await rm(fixture, { recursive: true, force: true, maxRetries: 3 });
+}

@@ -2,7 +2,7 @@ import { isLedgerEntry } from "@/application/accounting/rules";
 import type { AccountClass } from "@/domain/accounting/types";
 import type { JournalEntry } from "@/domain/demo/types";
 import { activeCompany, decimal, normal, parseAmount, saveAccount, saveDraft, transition, TrialError, type JournalAction, type Trial } from "./ledger";
-import { commercialKinds, type CommercialAccount, type CommercialDocument, type CompanyCommercialBook, type DocumentInput, type InvoiceFormLine, type PartyKind, type TaxTreatment } from "./commercial-types";
+import { commercialKinds, type CommercialAccount, type CommercialAction, type CommercialDocument, type CompanyCommercialBook, type DocumentInput, type InvoiceFormLine, type PartyKind, type TaxTreatment } from "./commercial-types";
 
 const maxMinor = 10_000_000_000;
 const plans: Record<CommercialAccount, [AccountClass, string]> = {
@@ -10,6 +10,9 @@ const plans: Record<CommercialAccount, [AccountClass, string]> = {
   receivable: ["ASSET", "رقابي عملاء / Commercial receivables"], payable: ["LIABILITY", "رقابي موردين / Commercial payables"],
   sales: ["REVENUE", "مبيعات تجارية / Commercial sales"], purchases: ["EXPENSE", "مشتريات مباشرة / Direct purchases"],
   inputTax: ["ASSET", "ضريبة المشتريات / Illustrative input tax"], outputTax: ["LIABILITY", "ضريبة المبيعات / Illustrative output tax"],
+  customerAdvance: ["LIABILITY", "دفعات العملاء المقدمة / Customer advances"], supplierAdvance: ["ASSET", "دفعات الموردين المقدمة / Supplier advances"],
+  openingEquity: ["EQUITY", "حساب مقابل الأرصدة الافتتاحية / Opening balance equity"],
+  collectionTax: ["ASSET", "تحصيل ضريبي توضيحي / Illustrative collection tax"], withholdingTax: ["LIABILITY", "استقطاع ضريبي توضيحي / Illustrative withholding"],
 };
 const accountKeys = Object.keys(plans) as CommercialAccount[];
 const fail = (code: string): never => { throw new TrialError(code); };
@@ -17,7 +20,10 @@ const validDate = (date: string) => /^20\d{2}-\d{2}-\d{2}$/.test(date) && Number
 const sum = (values: number[]) => values.reduce((total, item) => total + item, 0);
 const roundedRatio = (amount: number, numerator: number, denominator: number) =>
   Number((BigInt(amount) * BigInt(numerator) * BigInt(2) + BigInt(denominator)) / (BigInt(2) * BigInt(denominator)));
-export const invoiceKind = (document: CommercialDocument) => document.kind === "sale" || document.kind === "purchase";
+export const invoiceKind = (document: CommercialDocument) => ["sale", "purchase", "opening-receivable", "opening-payable"].includes(document.kind);
+const isReceivable = (document: CommercialDocument) => document.kind === "sale" || document.kind === "opening-receivable";
+const isAdvance = (document: CommercialDocument) => document.kind === "customer-advance" || document.kind === "supplier-advance";
+const isReversible = (document: CommercialDocument) => ["receipt", "payment", "transfer"].includes(document.kind);
 const returnKind = (document: CommercialDocument) => document.kind === "sales-credit" || document.kind === "purchase-return";
 export const gross = (document: CommercialDocument) => document.netMinor + document.taxMinor;
 
@@ -37,12 +43,30 @@ export function initializeCommercial(state: Trial) {
   (state.commercial ??= {})[state.companyId] = { version: 1, rateBps: 1000, accounts, parties: [], documents: [] };
 }
 
+export function upgradeCommercial(state: Trial) {
+  const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
+  const missing = accountKeys.filter(key => !book.accounts[key]);
+  const existing = state.accounts.filter(account => account.organizationId === state.companyId);
+  if (existing.length + missing.length > 120 || missing.some(key => existing.some(account => account.code === "V4-" + key.toUpperCase()))) fail("COMMERCIAL_SETUP");
+  for (const key of missing) {
+    const [type, name] = plans[key];
+    book.accounts[key] = saveAccount(state, { code: "V4-" + key.toUpperCase(), name, type, normalBalance: normal[type], postable: true, active: true }).id;
+  }
+}
+
 export function setCommercialTax(state: Trial, rate: string) {
   const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
   if (!rate.trim()) fail("COMMERCIAL_FIELDS");
   const rateBps = parseAmount(rate);
   if (rateBps > 10000) fail("COMMERCIAL_FIELDS");
   book.rateBps = rateBps;
+}
+
+export function setSettlementTax(state: Trial, receipt: string, payment: string) {
+  const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
+  const receiptBps = parseAmount(receipt), paymentBps = parseAmount(payment);
+  if (!receipt.trim() || !payment.trim() || receiptBps > 10000 || paymentBps > 10000) fail("COMMERCIAL_FIELDS");
+  book.settlementTax = { receiptBps, paymentBps };
 }
 
 export function addCommercialParty(state: Trial, kind: PartyKind, name: string) {
@@ -53,6 +77,19 @@ export function addCommercialParty(state: Trial, kind: PartyKind, name: string) 
   const party = { id: crypto.randomUUID(), kind, name: label };
   book.parties.push(party);
   return party;
+}
+
+export function setPartyTerms(state: Trial, id: string, termsDays: number, creditLimit: string) {
+  const party = commercialBook(state)?.parties.find(item => item.id === id) ?? fail("COMMERCIAL_TARGET");
+  if (!Number.isInteger(termsDays) || termsDays < 0 || termsDays > 365) fail("COMMERCIAL_FIELDS");
+  const creditLimitMinor = creditLimit.trim() ? parseAmount(creditLimit) : undefined;
+  party.termsDays = termsDays;
+  party.creditLimitMinor = creditLimitMinor;
+}
+
+export function defaultCommercialDue(date: string, days: number) {
+  if (!validDate(date)) fail("COMMERCIAL_FIELDS");
+  return new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 export function priceInvoice(inputs: InvoiceFormLine[], rateBps: number, treatment: TaxTreatment) {
@@ -83,15 +120,64 @@ export function postedCommercial(state: Trial, through?: string) {
 }
 
 export function openInvoice(invoice: CommercialDocument, posted: CommercialDocument[]) {
-  return gross(invoice) - sum(posted.filter(document => document.invoiceId === invoice.id).map(document => document.appliedMinor));
+  return gross(invoice) - sum(posted.map(document => commercialAllocations(document).filter(item => item.invoiceId === invoice.id)
+    .reduce((total, item) => total + (document.kind === "reversal" ? -1 : 1) * item.amountMinor, 0)));
+}
+
+export function commercialAllocations(document: CommercialDocument) {
+  return document.allocations ?? (document.invoiceId && document.appliedMinor ? [{ invoiceId: document.invoiceId, amountMinor: document.appliedMinor }] : []);
+}
+
+export function advanceRemaining(advance: CommercialDocument, posted: CommercialDocument[]) {
+  return advance.netMinor - sum(posted.filter(item => item.advanceId === advance.id).map(item => item.appliedMinor));
+}
+
+function assertCredit(state: Trial, document: CommercialDocument) {
+  if (document.kind !== "sale" && document.kind !== "purchase") return;
+  const limit = commercialBook(state)?.parties.find(item => item.id === document.partyId)?.creditLimitMinor;
+  if (limit === undefined) return;
+  const posted = postedCommercial(state).filter(item => item.id !== document.id);
+  const existing = sum(posted.filter(item => invoiceKind(item) && isReceivable(item) === isReceivable(document) && item.partyId === document.partyId).map(item => openInvoice(item, posted)));
+  if (existing + gross(document) > limit) fail("COMMERCIAL_CREDIT_LIMIT");
+}
+
+function validateAllocations(state: Trial, document: CommercialDocument) {
+  const posted = postedCommercial(state).filter(item => item.id !== document.id);
+  const allocations = commercialAllocations(document);
+  const unique = new Set(allocations.map(item => item.invoiceId));
+  if (!allocations.length || allocations.length > 20 || unique.size !== allocations.length) fail("COMMERCIAL_ALLOCATION");
+  const targets = allocations.map(({ invoiceId, amountMinor }) => {
+    const invoice = posted.find(item => item.id === invoiceId);
+    if (!invoice || !invoiceKind(invoice) || invoice.date > document.date || isReceivable(invoice) !== (document.side === "customer")) return fail("COMMERCIAL_TARGET");
+    if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0 || amountMinor > openInvoice(invoice, posted) ||
+      posted.some(item => item.date > document.date && commercialAllocations(item).some(allocation => allocation.invoiceId === invoiceId))) fail("COMMERCIAL_ALLOCATION");
+    return invoice;
+  });
+  if (targets.some(item => item.partyId !== targets[0].partyId) || sum(allocations.map(item => item.amountMinor)) !== document.netMinor) fail("COMMERCIAL_ALLOCATION");
+  if (document.advanceId) {
+    const advance = posted.find(item => item.id === document.advanceId);
+    if (!advance || !isAdvance(advance) || advance.partyId !== targets[0].partyId || advance.date > document.date ||
+      document.netMinor > advanceRemaining(advance, posted) || posted.some(item => item.advanceId === advance.id && item.date > document.date)) fail("COMMERCIAL_ALLOCATION");
+  }
+  return targets[0].partyId;
+}
+
+function reversalSource(state: Trial, document: CommercialDocument) {
+  const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
+  const original = postedCommercial(state).find(item => item.id === document.reversalOfId);
+  if (!original || !isReversible(original) || original.date > document.date ||
+    book.documents.some(item => item.id !== document.id && item.reversalOfId === original.id)) return fail("COMMERCIAL_REVERSAL");
+  const ids = new Set(commercialAllocations(original).map(item => item.invoiceId));
+  if (postedCommercial(state).some(item => item.date > document.date && commercialAllocations(item).some(allocation => ids.has(allocation.invoiceId)))) fail("COMMERCIAL_REVERSAL");
+  return original;
 }
 
 function application(state: Trial, document: CommercialDocument) {
   const posted = postedCommercial(state);
   const target = posted.find(item => item.id === document.invoiceId);
   const forSale = document.kind === "receipt" || document.kind === "sales-credit";
-  if (!target || target.kind !== (forSale ? "sale" : "purchase") || target.date > document.date) return fail("COMMERCIAL_TARGET");
-  const applied = posted.filter(item => item.invoiceId === target.id && item.id !== document.id);
+  if (!target || !invoiceKind(target) || isReceivable(target) !== forSale || (returnKind(document) && target.kind !== (forSale ? "sale" : "purchase")) || target.date > document.date) return fail("COMMERCIAL_TARGET");
+  const applied = posted.filter(item => item.id !== document.id && (item.invoiceId === target.id || commercialAllocations(item).some(allocation => allocation.invoiceId === target.id)));
   if (applied.some(item => item.date > document.date)) fail("COMMERCIAL_TARGET");
   const available = openInvoice(target, applied);
   if (!returnKind(document)) {
@@ -105,20 +191,33 @@ function application(state: Trial, document: CommercialDocument) {
   return { partyId: target.partyId, taxMinor, appliedMinor: Math.min(available, document.netMinor + taxMinor) };
 }
 
-export function journalEffects(book: CompanyCommercialBook, document: CommercialDocument) {
+export function journalEffects(book: CompanyCommercialBook, document: CommercialDocument): { accountId: string; debitMinor: number; creditMinor: number }[] {
   type Effect = { accountId: string; debitMinor: number; creditMinor: number };
-  const line = (account: CommercialAccount, debitMinor: number, creditMinor: number): Effect => ({ accountId: book.accounts[account], debitMinor, creditMinor });
+  const line = (account: CommercialAccount, debitMinor: number, creditMinor: number): Effect => ({
+    accountId: book.accounts[account] ?? (debitMinor || creditMinor ? fail("COMMERCIAL_UPGRADE") : ""), debitMinor, creditMinor,
+  });
   const { netMinor: net, taxMinor: tax, appliedMinor: allocated } = document;
   const total = gross(document), remainder = total - allocated;
   const treasury = document.treasury ?? "cash";
+  const withheld = document.withheldMinor ?? 0;
   const effects: Record<CommercialDocument["kind"], () => Effect[]> = {
     sale: () => [line("receivable", total, 0), line("sales", 0, net), line("outputTax", 0, tax)],
     purchase: () => [line("purchases", net, 0), line("inputTax", tax, 0), line("payable", 0, total)],
     "sales-credit": () => [line("sales", net, 0), line("outputTax", tax, 0), line("receivable", 0, allocated), line(treasury, 0, remainder)],
     "purchase-return": () => [line("payable", allocated, 0), line(treasury, remainder, 0), line("purchases", 0, net), line("inputTax", 0, tax)],
-    receipt: () => [line(treasury, total, 0), line("receivable", 0, total)],
-    payment: () => [line("payable", total, 0), line(treasury, 0, total)],
+    receipt: () => [line(treasury, total - withheld, 0), line("collectionTax", withheld, 0), line("receivable", 0, total)],
+    payment: () => [line("payable", total, 0), line(treasury, 0, total - withheld), line("withholdingTax", 0, withheld)],
     transfer: () => [line(treasury === "cash" ? "bank" : "cash", total, 0), line(treasury, 0, total)],
+    "opening-receivable": () => [line("receivable", total, 0), line("openingEquity", 0, total)],
+    "opening-payable": () => [line("openingEquity", total, 0), line("payable", 0, total)],
+    "customer-advance": () => [line(treasury, total, 0), line("customerAdvance", 0, total)],
+    "supplier-advance": () => [line("supplierAdvance", total, 0), line(treasury, 0, total)],
+    "apply-advance": () => document.side === "customer" ? [line("customerAdvance", total, 0), line("receivable", 0, total)] : [line("payable", total, 0), line("supplierAdvance", 0, total)],
+    reversal: () => {
+      const source = book.documents.find(item => item.id === document.reversalOfId);
+      if (!source || !isReversible(source)) return fail("COMMERCIAL_REVERSAL");
+      return journalEffects(book, source).map(item => ({ accountId: item.accountId, debitMinor: item.creditMinor, creditMinor: item.debitMinor }));
+    },
   };
   return effects[document.kind]().filter(item => item.debitMinor || item.creditMinor);
 }
@@ -140,19 +239,55 @@ export function createCommercialDocument(state: Trial, input: DocumentInput) {
     id: crypto.randomUUID(), journalId: "", kind: input.kind, reference, date: input.date, netMinor: 0, taxMinor: 0, appliedMinor: 0,
   };
   if ("lines" in input) {
-    if (!book.parties.some(party => party.id === input.partyId && party.kind === (input.kind === "sale" ? "customer" : "supplier")) || !validDate(input.dueDate) || input.dueDate < input.date) fail("COMMERCIAL_TARGET");
+    const party = book.parties.find(party => party.id === input.partyId && party.kind === (input.kind === "sale" ? "customer" : "supplier")) ?? fail("COMMERCIAL_TARGET");
+    const dueDate = input.dueDate || defaultCommercialDue(input.date, party.termsDays ?? 0);
+    if (!validDate(dueDate) || dueDate < input.date) fail("COMMERCIAL_TARGET");
     Object.assign(document, priceInvoice(input.lines, book.rateBps, input.treatment), {
-      partyId: input.partyId, dueDate: input.dueDate, tax: { rateBps: book.rateBps, treatment: input.treatment },
+      partyId: input.partyId, dueDate, tax: { rateBps: book.rateBps, treatment: input.treatment },
     });
+    assertCredit(state, document);
+  } else if ("reversalOfId" in input) {
+    document.reversalOfId = input.reversalOfId;
+    const source = reversalSource(state, document);
+    Object.assign(document, { netMinor: source.netMinor, partyId: source.partyId, treasury: source.treasury, allocations: commercialAllocations(source), appliedMinor: source.appliedMinor });
+  } else if ("allocations" in input) {
+    document.allocations = input.allocations.map(item => ({ invoiceId: item.invoiceId, amountMinor: parseAmount(item.amount) }));
+    document.netMinor = sum(document.allocations.map(item => item.amountMinor));
+    if (document.netMinor < 1 || document.netMinor > maxMinor) fail("COMMERCIAL_FIELDS");
+    document.appliedMinor = document.netMinor;
+    if ("advanceId" in input) {
+      const advance = postedCommercial(state).find(item => item.id === input.advanceId && isAdvance(item)) ?? fail("COMMERCIAL_TARGET");
+      document.advanceId = advance.id;
+      document.side = advance.kind === "customer-advance" ? "customer" : "supplier";
+    } else {
+      document.treasury = input.treasury;
+      document.side = input.kind === "receipt" ? "customer" : "supplier";
+    }
+    document.partyId = validateAllocations(state, document);
   } else {
-    if (input.treasury !== "cash" && input.treasury !== "bank") fail("COMMERCIAL_FIELDS");
-    document.treasury = input.treasury;
     document.netMinor = parseAmount(input.amount);
     if (!document.netMinor) fail("COMMERCIAL_FIELDS");
+    if ("partyId" in input) {
+      const side = input.kind === "opening-receivable" || input.kind === "customer-advance" ? "customer" : "supplier";
+      if (!book.parties.some(item => item.id === input.partyId && item.kind === side)) fail("COMMERCIAL_TARGET");
+      document.partyId = input.partyId;
+      if ("dueDate" in input) {
+        if (input.date !== activeCompany(state)?.openingDate || !validDate(input.dueDate)) fail("COMMERCIAL_TARGET");
+        document.dueDate = input.dueDate;
+      }
+    }
+    if ("treasury" in input) document.treasury = input.treasury;
     if ("invoiceId" in input) {
       document.invoiceId = input.invoiceId;
       Object.assign(document, application(state, document));
     }
+  }
+  if ("treasury" in input) {
+    if (input.treasury !== "cash" && input.treasury !== "bank") fail("COMMERCIAL_FIELDS");
+  }
+  if ("withTax" in input && input.withTax) {
+    document.settlementRateBps = (input.kind === "receipt" ? book.settlementTax?.receiptBps : book.settlementTax?.paymentBps) ?? 0;
+    document.withheldMinor = roundedRatio(document.netMinor, document.settlementRateBps, 10000);
   }
   const supplierReference = input.kind === "purchase" || input.kind === "purchase-return";
   if (book.documents.some(item => item.kind === document.kind && item.reference.toLocaleLowerCase() === reference.toLocaleLowerCase() && (!supplierReference || item.partyId === document.partyId))) fail("COMMERCIAL_REFERENCE");
@@ -171,7 +306,11 @@ export function advanceCommercial(state: Trial, id: string, action: JournalActio
   const entry = commercialEntry(state, document) ?? fail("COMMERCIAL_TARGET");
   if (action !== "return") {
     if (!matchesCommercialJournal(book, document, entry)) fail("COMMERCIAL_MISMATCH");
-    if (document.invoiceId) {
+    assertCredit(state, document);
+    if (document.reversalOfId) reversalSource(state, document);
+    else if (document.allocations) {
+      if (validateAllocations(state, document) !== document.partyId) fail("COMMERCIAL_ALLOCATION");
+    } else if (document.invoiceId) {
       const current = application(state, document);
       if (current.taxMinor !== document.taxMinor || current.appliedMinor !== document.appliedMinor || current.partyId !== document.partyId) fail("COMMERCIAL_ALLOCATION");
     }
@@ -203,11 +342,28 @@ export function commercialReport(state: Trial, through: string) {
     const bucket = days === 0 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4;
     return { document, open, days, bucket };
   });
-  const receivable = sum(invoices.filter(item => item.document.kind === "sale").map(item => item.open));
-  const payable = sum(invoices.filter(item => item.document.kind === "purchase").map(item => item.open));
+  const receivable = sum(invoices.filter(item => isReceivable(item.document)).map(item => item.open));
+  const payable = sum(invoices.filter(item => !isReceivable(item.document)).map(item => item.open));
   const controlReceivable = movements.get(book.accounts.receivable) ?? 0;
   const controlPayable = -(movements.get(book.accounts.payable) ?? 0);
-  return { posted, invoices, receivable, payable, controlReceivable, controlPayable,
+  const advances = posted.filter(isAdvance).map(document => ({ document, open: advanceRemaining(document, posted) }));
+  const expected = new Map<string, number>();
+  for (const document of posted) for (const line of journalEffects(book, document)) expected.set(line.accountId, (expected.get(line.accountId) ?? 0) + line.debitMinor - line.creditMinor);
+  const taxChecks = (["inputTax", "outputTax", "collectionTax", "withholdingTax"] as const).flatMap(account => {
+    const id = book.accounts[account];
+    if (!id) return [];
+    const subledger = expected.get(id) ?? 0, ledger = movements.get(id) ?? 0;
+    return [{ account, subledger, ledger, difference: subledger - ledger }];
+  });
+  const advanceChecks = (["customerAdvance", "supplierAdvance"] as const).flatMap(account => {
+    const id = book.accounts[account];
+    if (!id) return [];
+    const customer = account === "customerAdvance";
+    const subledger = sum(advances.filter(item => item.document.kind === (customer ? "customer-advance" : "supplier-advance")).map(item => item.open));
+    const ledger = (movements.get(id) ?? 0) * (customer ? -1 : 1);
+    return [{ account, subledger, ledger, difference: subledger - ledger }];
+  });
+  return { posted, invoices, advances, taxChecks, advanceChecks, receivable, payable, controlReceivable, controlPayable,
     receivableDifference: receivable - controlReceivable, payableDifference: payable - controlPayable,
     cash: movements.get(book.accounts.cash) ?? 0, bank: movements.get(book.accounts.bank) ?? 0 };
 }
@@ -218,7 +374,7 @@ export function partyStatement(state: Trial, id: string, through: string) {
   const postedAt = new Map(state.journals.filter(entry => entry.organizationId === state.companyId).map(entry => [entry.id, entry.postedAt ?? ""]));
   return commercialReport(state, through).posted.filter(item => item.partyId === id)
     .sort((a, b) => a.date.localeCompare(b.date) || (postedAt.get(a.journalId) ?? "").localeCompare(postedAt.get(b.journalId) ?? "")).map(document => {
-    const amount = invoiceKind(document) ? gross(document) : -document.appliedMinor;
+    const amount = invoiceKind(document) ? gross(document) : document.kind === "reversal" ? document.appliedMinor : -document.appliedMinor;
     balance += amount;
     const debit = party.kind === "customer" ? Math.max(0, amount) : Math.max(0, -amount);
     return { document, debit, credit: Math.abs(amount) - debit, balance };
@@ -242,7 +398,28 @@ export function commercialFindings(state: Trial, through: string) {
   }
   if (report.receivableDifference) issues.push({ rule: "receivable-control", reference: decimal(report.receivableDifference) });
   if (report.payableDifference) issues.push({ rule: "payable-control", reference: decimal(report.payableDifference) });
+  for (const item of [...report.taxChecks, ...report.advanceChecks]) if (item.difference) issues.push({ rule: "commercial-control", reference: `${item.account} · ${decimal(item.difference)}` });
   if (report.cash < 0) issues.push({ rule: "negative-cash", reference: decimal(report.cash) });
   if (report.bank < 0) issues.push({ rule: "negative-bank", reference: decimal(report.bank) });
   return issues;
+}
+
+export function runCommercialAction(state: Trial, command: CommercialAction) {
+  switch (command.action) {
+    case "initialize": initializeCommercial(state); break;
+    case "upgrade": upgradeCommercial(state); break;
+    case "add-party": return addCommercialParty(state, command.kind, command.name).id;
+    case "party-terms": setPartyTerms(state, command.id, command.termsDays, command.creditLimit); return command.id;
+    case "tax": setCommercialTax(state, command.rate); break;
+    case "settlement-tax": setSettlementTax(state, command.receipt, command.payment); break;
+    case "create": return createCommercialDocument(state, command.document).id;
+    default: {
+      const document = commercialBook(state)?.documents.find(item => item.id === command.id) ?? fail("COMMERCIAL_TARGET");
+      if (commercialEntry(state, document)?.revision !== command.version) fail("STALE");
+      if (command.action === "discard") discardCommercialDraft(state, command.id);
+      else advanceCommercial(state, command.id, command.action);
+      return command.id;
+    }
+  }
+  return "";
 }

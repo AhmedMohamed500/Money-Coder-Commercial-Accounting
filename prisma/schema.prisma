@@ -139,6 +139,7 @@ model Organization {
   invitations        Invitation[]
   auditEvents        AuditEvent[]
   pilotBook          PilotBook?
+  commercialOfficeTasks PilotCommercialReviewTask[]
 
   @@index([type, deletedAt])
   @@index([createdById])
@@ -355,6 +356,7 @@ model PilotBook {
   accounts       PilotAccount[]
   periods        PilotPeriod[]
   journals       PilotJournal[]
+  commercial     PilotCommercialBook?
 }
 
 model PilotAccount {
@@ -414,12 +416,129 @@ model PilotJournal {
   reversalOf     PilotJournal?       @relation("PilotReversal", fields: [organizationId, reversalOfId], references: [organizationId, id], onDelete: Restrict)
   reversals      PilotJournal[]      @relation("PilotReversal")
   lines          PilotJournalLine[]
+  commercialDocument PilotCommercialDocument?
 
   @@unique([organizationId, id])
   @@unique([organizationId, reference])
   @@index([organizationId, reversalOfId])
   @@index([organizationId, documentId])
   @@index([organizationId, status, date])
+}
+
+model PilotCommercialBook {
+  organizationId String @id @db.Uuid
+  rateBps Int @default(1000)
+  receiptBps Int @default(0)
+  paymentBps Int @default(0)
+  accounts Json
+  pilot PilotBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  parties PilotCommercialParty[]
+  documents PilotCommercialDocument[]
+  requests PilotCommercialRequest[]
+}
+
+model PilotCommercialParty {
+  organizationId String @db.Uuid
+  id String @db.Uuid
+  kind String @db.VarChar(8)
+  name String @db.VarChar(80)
+  nameKey String @db.VarChar(160)
+  termsDays Int?
+  creditLimitMinor BigInt?
+  book PilotCommercialBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  documents PilotCommercialDocument[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, kind, nameKey])
+}
+
+model PilotCommercialDocument {
+  organizationId String @db.Uuid
+  id String @db.Uuid
+  journalId String @db.Uuid
+  kind String @db.VarChar(24)
+  reference String @db.VarChar(36)
+  referenceKey String @db.VarChar(160)
+  date DateTime @db.Date
+  dueDate DateTime? @db.Date
+  partyId String? @db.Uuid
+  sourceInvoiceId String? @db.Uuid
+  advanceId String? @db.Uuid
+  reversalOfId String? @db.Uuid
+  netMinor BigInt
+  taxMinor BigInt
+  appliedMinor BigInt
+  taxDetails Json
+  archivedAt DateTime?
+  book PilotCommercialBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  journal PilotJournal @relation(fields: [organizationId, journalId], references: [organizationId, id], onDelete: Restrict)
+  party PilotCommercialParty? @relation(fields: [organizationId, partyId], references: [organizationId, id], onDelete: Restrict)
+  sourceInvoice PilotCommercialDocument? @relation("CommercialSourceInvoice", fields: [organizationId, sourceInvoiceId], references: [organizationId, id], onDelete: Restrict)
+  legacyApplications PilotCommercialDocument[] @relation("CommercialSourceInvoice")
+  advance PilotCommercialDocument? @relation("CommercialAdvance", fields: [organizationId, advanceId], references: [organizationId, id], onDelete: Restrict)
+  advanceApplications PilotCommercialDocument[] @relation("CommercialAdvance")
+  reversalOf PilotCommercialDocument? @relation("CommercialReversal", fields: [organizationId, reversalOfId], references: [organizationId, id], onDelete: Restrict)
+  reversals PilotCommercialDocument[] @relation("CommercialReversal")
+  items PilotCommercialItem[]
+  allocations PilotCommercialAllocation[] @relation("CommercialSettlement")
+  settlements PilotCommercialAllocation[] @relation("CommercialInvoice")
+  reviewTasks PilotCommercialReviewTask[]
+
+  @@id([organizationId, id])
+  @@unique([organizationId, journalId])
+  @@unique([organizationId, referenceKey])
+  @@unique([organizationId, reversalOfId])
+  @@index([organizationId, partyId, date])
+}
+
+model PilotCommercialItem {
+  organizationId String @db.Uuid
+  documentId String @db.Uuid
+  position Int
+  description String @db.VarChar(120)
+  units Int
+  priceMinor BigInt
+  netMinor BigInt
+  taxMinor BigInt
+  document PilotCommercialDocument @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Cascade)
+
+  @@id([organizationId, documentId, position])
+}
+
+model PilotCommercialAllocation {
+  organizationId String @db.Uuid
+  documentId String @db.Uuid
+  invoiceId String @db.Uuid
+  amountMinor BigInt
+  document PilotCommercialDocument @relation("CommercialSettlement", fields: [organizationId, documentId], references: [organizationId, id], onDelete: Cascade)
+  invoice PilotCommercialDocument @relation("CommercialInvoice", fields: [organizationId, invoiceId], references: [organizationId, id], onDelete: Restrict)
+
+  @@id([organizationId, documentId, invoiceId])
+  @@index([organizationId, invoiceId])
+}
+
+model PilotCommercialRequest {
+  organizationId String @db.Uuid
+  actorId String @db.Uuid
+  requestId String @db.Uuid
+  commandHash String @db.VarChar(64)
+  responseId String @db.VarChar(36)
+  createdAt DateTime @default(now())
+  book PilotCommercialBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+
+  @@id([organizationId, actorId, requestId])
+}
+
+model PilotCommercialReviewTask {
+  organizationId String @db.Uuid
+  documentId String @db.Uuid
+  officeId String @db.Uuid
+  done Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  document PilotCommercialDocument @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Cascade)
+  office Organization @relation(fields: [officeId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, documentId, officeId])
 }
 
 model PilotJournalLine {

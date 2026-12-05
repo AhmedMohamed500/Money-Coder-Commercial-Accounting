@@ -38,6 +38,15 @@ async function uploadSyntheticDocument(creator, dev, documents) {
   return { document, payload };
 }
 
+export async function configurePilotOffice({ company, office, engagementPath }) {
+  await company.getByLabel("نطاق المحاسبة").selectOption("review");
+  await submit(company, company.getByRole("button", { name: "حفظ نطاق محاسبة المكتب" }), engagementPath, "PATCH", 200);
+  await office.reload();
+  await office.locator("select[name=pilotMembership]").selectOption({ label: "Synthetic unrelated company" });
+  await office.getByLabel("النطاق", { exact: true }).selectOption("review");
+  await submit(office, office.getByRole("button", { name: "تعيين صلاحيات المحاسبة" }), engagementPath + "/staff", "POST", 201);
+}
+
 export async function runPilotBrowser({ app, documentApp, company, office, staff, companyId, engagementPath, database, output }) {
   await mkdir(output, { recursive: true });
   const workspace = "/company/" + companyId + "/accounting";
@@ -48,12 +57,7 @@ export async function runPilotBrowser({ app, documentApp, company, office, staff
   owner.setDefaultTimeout(30_000);
   viewer.setDefaultTimeout(30_000);
   try {
-    await company.getByLabel("نطاق المحاسبة").selectOption("review");
-    await submit(company, company.getByRole("button", { name: "حفظ نطاق محاسبة المكتب" }), engagementPath, "PATCH", 200);
-    await office.reload();
-    await office.locator("select[name=pilotMembership]").selectOption({ label: "Synthetic unrelated company" });
-    await office.getByLabel("النطاق", { exact: true }).selectOption("review");
-    await submit(office, office.getByRole("button", { name: "تعيين صلاحيات المحاسبة" }), engagementPath + "/staff", "POST", 201);
+    await configurePilotOffice({ company, office, engagementPath });
 
     const { document, payload } = await uploadSyntheticDocument(company, documentApp, documents);
     const documentUrl = documentApp.base + "/api/documents/" + document.id;

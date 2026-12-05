@@ -43,7 +43,7 @@ const errors: Record<string, [string, string]> = {
 export function PilotWorkspace({ data, filter, english }: { data: Data; filter: Filter; english: boolean }) {
   const router = useRouter();
   const busyRef = useRef(false);
-  const editing = data.detail && data.detail.isMine && !data.detail.reversalOfId && !data.detail.hasRestrictedDocument && ["DRAFT", "REJECTED"].includes(data.detail.status);
+  const editing = data.detail && data.detail.isMine && !data.detail.commercialDocumentId && !data.detail.reversalOfId && !data.detail.hasRestrictedDocument && ["DRAFT", "REJECTED"].includes(data.detail.status);
   const [lines, setLines] = useState<Line[]>(() => editing ? data.detail!.lines : [blank(), blank()]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState({ error: false, message: "" });
@@ -112,6 +112,7 @@ export function PilotWorkspace({ data, filter, english }: { data: Data; filter: 
     <header className="pilot-header"><div><p>{t("مساحة تشغيل الشركة", "Company operations")}</p>
       <h1>{data.grants.organization.tradeName || data.grants.organization.legalName}</h1></div>
       <div className="pilot-actions"><Link href={root}>{t("ملف الشركة والمستندات", "Company profile and documents")}</Link>
+        <Link href={`${root}/accounting/commercial?lang=${english ? "en" : "ar"}`}>{t("الدفتر التجاري", "Commercial books")}</Link>
         <Link href={url({ ...filter, lang: english ? "ar" : "en" })}>{english ? "العربية" : "English"}</Link></div>
     </header>
     <nav className="pilot-nav" aria-label={t("تقارير الشركة", "Company reports")}>
@@ -182,16 +183,17 @@ export function PilotWorkspace({ data, filter, english }: { data: Data; filter: 
       </>}
       {detail && <section className="pilot-card" id="journal-detail">
         <h2>{detail.reference} · {status(detail.status)}</h2><p>{detail.date} · {detail.description}</p>
+        {detail.commercialDocumentId && <Link href={`${root}/accounting/commercial?lang=${english ? "en" : "ar"}&document=${detail.commercialDocumentId}`}>{t("افتح المستند التجاري", "Open commercial document")}</Link>}
         {detail.documentId && <a href={`/api/documents/${detail.documentId}`}>{t("تنزيل المستند المرتبط", "Download supporting document")}</a>}
         {detail.reversalOfId && <Link href={url({ ...filter, journal: detail.reversalOfId })}>{t("القيد الأصلي", "Original journal")}</Link>}
         {detail.reversalId && <Link href={url({ ...filter, journal: detail.reversalId })}>{t("القيد العكسي", "Reversal journal")}</Link>}
         <ul className="pilot-list">{detail.lines.map((line, index) => <li key={index}>
           <span>{data.accounts.find(account => account.id === line.accountId)?.name}</span><code dir="ltr">{line.debit} / {line.credit}</code></li>)}</ul>
         <div className="pilot-actions">
-          {data.grants.draft && detail.isMine && detail.status === "DRAFT" && <button disabled={busy} onClick={() => void send({ action: "submit", journalId: detail.id, version: detail.version })}>{t("إرسال للمراجعة", "Submit for review")}</button>}
-          {data.grants.control && detail.status === "APPROVED" && <button disabled={busy} onClick={() => void send({ action: "post", journalId: detail.id, version: detail.version })}>{t("ترحيل القيد", "Post entry")}</button>}
+          {!detail.commercialDocumentId && data.grants.draft && detail.isMine && detail.status === "DRAFT" && <button disabled={busy} onClick={() => void send({ action: "submit", journalId: detail.id, version: detail.version })}>{t("إرسال للمراجعة", "Submit for review")}</button>}
+          {!detail.commercialDocumentId && data.grants.control && detail.status === "APPROVED" && <button disabled={busy} onClick={() => void send({ action: "post", journalId: detail.id, version: detail.version })}>{t("ترحيل القيد", "Post entry")}</button>}
         </div>
-        {data.grants.review && !detail.isMine && detail.status === "SUBMITTED" && <form className="pilot-fields" onSubmit={event => form(event, values => {
+        {!detail.commercialDocumentId && data.grants.review && !detail.isMine && detail.status === "SUBMITTED" && <form className="pilot-fields" onSubmit={event => form(event, values => {
           const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
           const action = button?.value === "reject" ? "reject" : "approve";
           const note = field(values, "note").trim();
@@ -201,7 +203,7 @@ export function PilotWorkspace({ data, filter, english }: { data: Data; filter: 
           <label>{t("ملاحظة المراجع", "Review comment")}<input name="note" maxLength={600} /></label>
           <button disabled={busy} value="approve">{t("اعتماد", "Approve")}</button><button disabled={busy} value="reject">{t("رفض", "Reject")}</button>
         </form>}
-        {data.grants.control && detail.status === "POSTED" && !detail.reversalOfId && !detail.reversalId && <form className="pilot-fields"
+        {!detail.commercialDocumentId && data.grants.control && detail.status === "POSTED" && !detail.reversalOfId && !detail.reversalId && <form className="pilot-fields"
           onSubmit={event => form(event, values => void send({ action: "reverse", journalId: detail.id, date: field(values, "date"), description: field(values, "description") }, true))}>
           <label>{t("تاريخ العكس", "Reversal date")}<input type="date" name="date" required /></label>
           <label>{t("سبب العكس", "Reason for reversal")}<input name="description" maxLength={500} required /></label>

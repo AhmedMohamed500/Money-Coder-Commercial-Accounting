@@ -34,13 +34,13 @@ export async function readPilotWorkspace(userId: string, organizationId: string,
     const docIds = new Set(documents.map(doc => doc.id));
     const [queue, detail, documentEvents] = await Promise.all([
       book && filter.report === "dashboard" ? tx.pilotJournal.findMany({
-        where: { organizationId, ...(period ? { periodId: period.id } : {}) },
+        where: { organizationId, ...(period ? { periodId: period.id } : {}), OR: [{ commercialDocument: null }, { commercialDocument: { archivedAt: null } }] },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }], take: 100,
         select: { id: true, description: true, reference: true, date: true, status: true, version: true,
-          createdById: true, reversalOfId: true, documentId: true },
+          createdById: true, reversalOfId: true, documentId: true, commercialDocument: { select: { id: true } } },
       }) : [],
-      filter.journal ? tx.pilotJournal.findUnique({ where: { organizationId_id: { organizationId, id: filter.journal } },
-        select: { id: true, description: true, reference: true, date: true, status: true, version: true, createdById: true, reversalOfId: true, documentId: true,
+      filter.journal ? tx.pilotJournal.findUnique({ where: { organizationId_id: { organizationId, id: filter.journal }, OR: [{ commercialDocument: null }, { commercialDocument: { archivedAt: null } }] },
+        select: { id: true, description: true, reference: true, date: true, status: true, version: true, createdById: true, reversalOfId: true, documentId: true, commercialDocument: { select: { id: true } },
           lines: { orderBy: { position: "asc" }, select: { accountId: true, debitMinor: true, creditMinor: true } },
           reversals: { where: { status: { not: "REJECTED" } }, select: { id: true }, take: 1 } },
       }) : null,
@@ -62,6 +62,7 @@ export async function readPilotWorkspace(userId: string, organizationId: string,
       id: journal.id, date: day(journal.date), description: journal.description, reference: journal.reference,
       status: journal.status, version: journal.version, isMine: journal.createdById === userId,
       reversalOfId: journal.reversalOfId, documentId: journal.documentId && docIds.has(journal.documentId) ? journal.documentId : null,
+      commercialDocumentId: journal.commercialDocument?.id ?? null,
     });
     const report = period && book ? await buildReport(tx, organizationId, accounts, period, filter, docIds) : null;
     return {

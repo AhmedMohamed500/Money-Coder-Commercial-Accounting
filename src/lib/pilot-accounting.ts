@@ -12,6 +12,13 @@ const asDate = (value: string) => new Date(value + "T00:00:00.000Z");
 const key = (organizationId: string, id: string) => ({ organizationId_id: { organizationId, id } });
 const reject = (code: string, status = 409): never => { throw new PilotError(code, status); };
 
+export async function lockPilotCompany(tx: Tx, organizationId: string) {
+  const [company] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM "Organization" WHERE id=${organizationId}::uuid AND type='COMMERCIAL_COMPANY' AND "deletedAt" IS NULL FOR UPDATE
+  `;
+  if (!company) return reject("NOT_FOUND", 404);
+}
+
 function audit(tx: Tx, scope: Scope, action: string, entityType: string, entityId: string, metadata?: Record<string, string | number | boolean | null>) {
   return writeAudit({ ...scope, client: tx, action: "PILOT_" + action, entityType, entityId, metadata });
 }
@@ -56,10 +63,7 @@ export async function executePilotCommand(scope: Scope, command: PilotCommand) {
   const { organizationId, actorUserId } = scope;
   return db.$transaction(async tx => {
     // A tenant-scoped lock serializes period, account, attachment and posting changes.
-    const [company] = await tx.$queryRaw<Array<{ id: string }>>`
-      SELECT id FROM "Organization" WHERE id=${organizationId}::uuid AND type='COMMERCIAL_COMPANY' AND "deletedAt" IS NULL FOR UPDATE
-    `;
-    if (!company) return reject("NOT_FOUND", 404);
+    await lockPilotCompany(tx, organizationId);
     const grants = await pilotCapabilities(tx, actorUserId, organizationId);
     const action = command.action;
     const control = ["setup", "period", "close", "account", "accountState", "post", "reverse"].includes(action);
@@ -143,6 +147,7 @@ export async function executePilotCommand(scope: Scope, command: PilotCommand) {
       }
       const draft = await tx.pilotJournal.findUnique({ where: key(organizationId, command.journalId) });
       if (!draft) return reject("NOT_FOUND", 404);
+      if (await tx.pilotCommercialDocument.findUnique({ where: { organizationId_journalId: { organizationId, journalId: draft.id } }, select: { id: true } })) return reject("COMMERCIAL_WORKFLOW");
       if (draft.createdById !== actorUserId) return reject("FORBIDDEN", 403);
       if (!["DRAFT", "REJECTED"].includes(draft.status) || draft.reversalOfId || draft.version !== command.version) return reject("STALE_JOURNAL");
       await tx.pilotJournalLine.deleteMany({ where: { organizationId, journalId: draft.id } });
@@ -155,6 +160,7 @@ export async function executePilotCommand(scope: Scope, command: PilotCommand) {
     const entry = await tx.pilotJournal.findUnique({ where: key(organizationId, command.journalId),
       include: { lines: { orderBy: { position: "asc" } } } });
     if (!entry) return reject("NOT_FOUND", 404);
+    if (await tx.pilotCommercialDocument.findUnique({ where: { organizationId_journalId: { organizationId, journalId: entry.id } }, select: { id: true } })) return reject("COMMERCIAL_WORKFLOW");
     if (action === "reverse") {
       if (entry.status !== "POSTED" || entry.reversalOfId) return reject("NOT_REVERSIBLE");
       const date = asDate(command.date);

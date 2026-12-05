@@ -1,0 +1,30 @@
+.pilot-commercial{display:grid;gap:1rem;min-width:0;color:#202c3d;max-width:1280px;margin-inline:auto}
+.pilot-commercial h1{font-size:clamp(1.5rem,3vw,2.2rem);font-weight:800}
+.pilot-commercial h2{font-size:1.2rem;font-weight:750}
+.pilot-commercial .trial-card{display:grid;min-width:0;gap:.75rem;border:1px solid #e2e6ec;border-radius:10px;background:white;padding:clamp(.75rem,2vw,1.3rem)}
+.pilot-commercial .trial-card header,.pilot-commercial .trial-actions,.pilot-commercial .v4-panel-nav{display:flex;gap:.5rem;flex-wrap:wrap;align-items:center}
+.pilot-commercial .trial-card header{justify-content:space-between}
+.pilot-commercial :is(.trial-list,.v4-commercial,.v4-document-form,.v4-table-stack){display:grid;gap:.7rem;min-width:0}
+.pilot-commercial .trial-list li{display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;padding:.5rem;border:1px solid #e9ecf0;border-radius:7px}
+.pilot-commercial .trial-list small{display:block;color:#515c6d}
+.pilot-commercial .trial-fields,.pilot-commercial .v4-kpis{display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr));align-items:end}
+.pilot-commercial :is(label,fieldset){display:grid;gap:.25rem;min-width:0}
+.pilot-commercial :is(input:not([type=checkbox]),select,textarea){border:1px solid #bdc5d0;border-radius:6px;min-height:42px;padding:.35rem .5rem;background:#fff;width:100%}
+.pilot-commercial :is(input[type=checkbox]){justify-self:start}
+.pilot-commercial :is(button,a.trial-secondary){color:#fff;background:#92380f;border:1px solid #92380f;border-radius:6px;padding:.35rem .65rem;min-height:42px;text-align:center}
+.pilot-commercial .trial-secondary,.pilot-commercial .trial-text{color:#7b2f0e;background:#fff;border-color:#e6c5b1}
+.pilot-commercial button[aria-pressed=true],.pilot-commercial .v41-guide{background:#fff5ec;color:#74300f;border:1px solid #efd5bf}
+.pilot-commercial :focus-visible{outline:2px solid #bd551f;outline-offset:2px}
+.pilot-commercial button:disabled{opacity:.55}
+.pilot-commercial .v41-guide,.pilot-commercial .v41-error,.pilot-commercial .v4-kpis>div,.pilot-commercial .v4-aging-buckets>div{padding:.6rem;border-radius:7px}
+.pilot-commercial .v41-error{color:#8b2222;background:#fff2ef}
+.pilot-commercial .v4-kpis>div,.pilot-commercial .v4-aging-buckets>div{background:#f6f7f9;border:1px solid #e2e6ec}
+.pilot-commercial .v4-kpis strong{display:block}
+.pilot-commercial .v4-aging-buckets{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:.35rem}
+.pilot-commercial .trial-table{overflow:auto;min-width:0;max-width:100%;border:1px solid #e2e6ec;border-radius:7px}
+.pilot-commercial table{width:100%;border-collapse:collapse;font-size:.9rem}
+.pilot-commercial :is(th,td){padding:.5rem;text-align:start;border-block-end:1px solid #e2e6ec;overflow-wrap:anywhere}
+.pilot-commercial th{background:#f3f4f6}
+.pilot-commercial .v4-visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.pilot-commercial .v2-badge{background:#f5eee7;border-radius:6px;padding:.2rem .4rem}
+.pilot-commercial .v4-commercial-intro{border-inline-start:3px solid #e58045}

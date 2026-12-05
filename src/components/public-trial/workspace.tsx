@@ -9,7 +9,7 @@ import { createGuidedCompany, operations } from "@/application/public-trial/oper
 import { createOrangeExampleCompany } from "@/application/public-trial/orange-example-company";
 import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
-import { commercialBook, commercialFindings } from "@/application/public-trial/commercial";
+import { commercialBook, commercialFindings, runCommercialAction } from "@/application/public-trial/commercial";
 import type { Account, JournalEntry } from "@/domain/demo/types";
 import { Brand } from "./brand";
 import { DraftEditor, onForm, value, type DraftValues } from "./editor";
@@ -19,7 +19,7 @@ import { Numbers } from "./metric-grid";
 import { CompanyWizard, Journey, steps } from "./onboarding";
 import { Operations } from "./operations-center";
 import { localized, messages, statusNames, warning, type Translate } from "./labels";
-import { CommercialControls, CommercialWorkspace } from "./commercial-workspace";
+import { CommercialControls, CommercialWorkspace, type CommercialDispatch } from "./commercial-workspace";
 
 const viewNames: Record<View, Pair> = {
   dashboard:["لوحة التحكم","Dashboard"], setup:["رحلة إعداد الشركة","Company setup journey"], companies:["الشركات","Companies"], settings:["إعدادات الشركة","Company settings"],
@@ -153,6 +153,10 @@ export function TrialWorkspace() {
   function openLedger(id:string){navigate("reports","ledger");setAccount(id);}
   function openJournal(id:string){navigate("journal");setEntryId(id);}
   function openCommercial(id:string){navigate("commercial");setCommercialId(id);}
+  const dispatchCommercial: CommercialDispatch = (command, done) => {
+    let id = "";
+    void apply(next => { id = runCommercialAction(next, command); }, () => done?.(id));
+  };
   function addEntry(draft:DraftValues) {
     let id="";
     void apply(next=>{
@@ -295,7 +299,7 @@ export function TrialWorkspace() {
             </section>}
           {screen==="accounts"&&<Accounts key={company.id} {...{accounts,entries,busy,apply,t}} ledger={openLedger}/>}
           {screen==="operations"&&<Operations key={company.id} {...{state,accounts,t,busy,navigate}} selected={operation} choose={setOperation} context={setContext} save={addEntry}/>}
-          {screen==="commercial"&&<CommercialWorkspace key={company.id+":"+commercialId} {...{state,t,busy,apply,openJournal}} focusDocument={commercialId}/>}
+          {screen==="commercial"&&<CommercialWorkspace key={company.id+":"+commercialId} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial} focusDocument={commercialId}/>}
           {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}
             save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} openCommercial={openCommercial} describe={describeLines}/>}
           {screen==="periods"&&<Periods {...{state,t,busy,apply}}/>}

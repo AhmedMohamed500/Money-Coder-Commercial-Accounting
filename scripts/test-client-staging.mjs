@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
-import { cp, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -10,7 +10,8 @@ import { PrismaClient } from "@prisma/client";
 import { resolvePostgresBinaries } from "local-postgres/core";
 import { start } from "local-postgres/tmp";
 import { chromium } from "playwright-core";
-import { runPilotBrowser } from "./test-pilot-browser.mjs";
+import { configurePilotOffice, runPilotBrowser } from "./test-pilot-browser.mjs";
+import { runCommercialPilotBrowser } from "./test-commercial-pilot-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const working = path.join(root, ".cache");
@@ -20,6 +21,7 @@ const smtpPassword = randomBytes(24).toString("base64url");
 const readinessToken = randomBytes(32).toString("base64url");
 const originalPassword = "OnlySynthetic123";
 const pilotTest = process.env.CLIENT_STAGING_TEST_PILOT === "1";
+const developmentUploadTest = process.env.CLIENT_STAGING_USE_DEV_UPLOAD === "1";
 const newPassword = "RecoveredSynthetic321";
 const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
 const postgres = { version: "17", strategy: "prefer-download", cacheDir: process.env.CLIENT_STAGING_PG_CACHE ?? path.join(working, "local-postgres") };
@@ -107,7 +109,7 @@ async function startApp(databaseUrl, smtpPort, appOrigin, documentFixture) {
   const stop = async () => { if (child.exitCode === null) child.kill(); await exited; };
   const deadline = Date.now() + (documentFixture ? 90_000 : 30_000);
   while (Date.now() < deadline && child.exitCode === null) {
-    const ready = await fetch(base + "/api/health").catch(() => null);
+    const ready = await fetch(base + "/api/health", { signal: AbortSignal.timeout(3_000) }).catch(() => null);
     if (ready?.status === 200) return { base, publicOrigin, stop };
     await sleep(200);
   }
@@ -228,6 +230,7 @@ try {
   console.log("PASS: SMTP signup and resend, owner login, six onboarding steps, bank profile and fail-closed uploads");
 
   await register(office, app, officeEmail, "ACCOUNTING_OFFICE", "Synthetic office");
+  console.log("PASS: office registration and email verification");
   await office.goto(app.base + "/auth/login");
   await login(office, officeEmail);
   await office.getByRole("link", { name: /فتح لوحة الكيان/ }).click();
@@ -235,6 +238,7 @@ try {
   const officeId = new URL(office.url()).pathname.split("/").at(-1);
   await fill(office, { responsiblePerson: "Synthetic office owner", addressLine: "Synthetic office address", phone: "01000000000" });
   await submit(office, "حفظ واعتماد الملف", "/api/organizations/" + officeId, "PATCH", 200);
+  console.log("PASS: office profile saved");
   await register(staff, app, staffEmail, "COMMERCIAL_COMPANY", "Synthetic unrelated company");
   await fill(office, { email: staffEmail });
   await submit(office, "إنشاء الدعوة", "/api/organizations/" + officeId + "/invitations", "POST", 201);
@@ -244,6 +248,7 @@ try {
   await login(staff, staffEmail);
   await staff.getByRole("status").filter({ hasText: "تم قبول الدعوة" }).waitFor();
   assert.equal(new URL(staff.url()).origin, app.base, "Accepted invitation must retain the session host");
+  console.log("PASS: staff registration and invitation");
 
   await fill(office, { companyOrganizationId: companyId });
   const requested = office.waitForResponse(response => new URL(response.url()).pathname === "/api/offices/" + officeId + "/engagements" && response.request().method() === "POST");
@@ -268,17 +273,38 @@ try {
   await staff.goto(app.base + "/company/" + companyId);
   await staff.getByRole("button", { name: /الحسابات البنكية/ }).click();
   await staff.getByText("عرض الحسابات البنكية يتطلب صلاحية مستقلة.").waitFor();
+  console.log("PASS: company delegation and restricted banking access");
   if (pilotTest) {
-    const documentApp = await startApp(source.dsn, smtpPort, app.publicOrigin, path.join(fixture, "private-files"));
-    servers.push(documentApp);
-    pilotResult = await runPilotBrowser({ app, documentApp, company, office, staff, companyId, engagementPath, database,
-      output: path.join(root, "artifacts", "real-client-pilot-v1") });
+    if (developmentUploadTest) {
+      const documentApp = await startApp(source.dsn, smtpPort, app.publicOrigin, path.join(fixture, "private-files"));
+      servers.push(documentApp);
+      pilotResult = await runPilotBrowser({ app, documentApp, company, office, staff, companyId, engagementPath, database,
+        output: path.join(root, "artifacts", "real-client-pilot-v1") });
+    } else {
+      await configurePilotOffice({ company, office, engagementPath });
+      const setup = await company.request.post(app.base + query + "/accounting", { data: { action: "setup", name: "Synthetic 2026", start: "2026-01-01", end: "2026-12-31" } });
+      assert.equal(setup.status(), 200, "Persistent ledger fixture setup");
+      const actor = await database.user.findUniqueOrThrow({ where: { email: companyEmail }, select: { id: true } });
+      const storageKey = `organizations/${companyId}/${randomUUID()}`;
+      const bytes = Buffer.from("%PDF-1.7\nSynthetic recovery fixture\n%%EOF\n");
+      const file = path.join(fixture, "private-files", storageKey);
+      await mkdir(path.dirname(file), { recursive: true });
+      await writeFile(file, bytes, { flag: "wx" });
+      const asset = await database.fileAsset.create({ data: { organizationId: companyId, uploadedById: actor.id, kind: "OTHER", originalName: "synthetic-recovery.pdf", storageKey,
+        storageProvider: "local-dev", mimeType: "application/pdf", sizeBytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") } });
+      const document = await database.companyDocument.create({ data: { organizationId: companyId, fileAssetId: asset.id, title: "Synthetic recovery evidence", category: "OTHER" } });
+      pilotResult = { documentId: document.id };
+      console.log("PASS: Pilot ledger and isolated private-file recovery fixture prepared with live uploads still gated");
+    }
+    pilotResult.commercial = await runCommercialPilotBrowser({ app, company, staff, companyId, officeId,
+      output: process.env.CLIENT_COMMERCIAL_ARTIFACTS ?? path.join(root, "artifacts", "commercial-v41") });
   }
   await submit(company, "إلغاء التفويض", engagementPath, "PATCH", 200);
   assert.equal(await staff.evaluate(async resource => (await fetch(resource)).status, query), 403);
   if (pilotResult) {
     assert.equal((await staff.request.get(app.base + query + "/accounting")).status(), 404);
-    assert.equal((await staff.request.get(pilotResult.documentUrl)).status(), 404);
+    assert.equal((await staff.request.get(app.base + query + "/commercial")).status(), 404);
+    if (pilotResult.documentUrl) assert.equal((await staff.request.get(pilotResult.documentUrl)).status(), 404);
   }
   console.log("PASS: mobile office onboarding, SMTP invitation through login, delegation, bank isolation and revocation");
 
@@ -346,6 +372,12 @@ try {
   const restoredPath = path.join(fixture, "restore");
   await cp(source.dataDir, backup, { recursive: true });
   await cp(backup, restoredPath, { recursive: true });
+  const restoredFiles = path.join(fixture, "restore-files");
+  if (pilotResult) {
+    const backupFiles = path.join(fixture, "backup-files");
+    await cp(path.join(fixture, "private-files"), backupFiles, { recursive: true });
+    await cp(backupFiles, restoredFiles, { recursive: true });
+  }
   source = undefined;
   restore = await start({ dataDir: restoredPath, host: "127.0.0.1", timeout: 0, prewarm: false, postgres, postgresOptions });
   assert.equal(new URL(restore.dsn).hostname, "127.0.0.1");
@@ -355,8 +387,17 @@ try {
   assert.equal(await database.companyBankAccount.count({ where: { organizationId: companyId } }), 1);
   assert.equal(await database.officeCompanyEngagement.count({ where: { companyOrganizationId: companyId, status: "REVOKED" } }), 1);
   if (pilotResult) {
-    assert.equal(await database.pilotJournal.count({ where: { id: pilotResult.journalId, organizationId: companyId, status: "POSTED" } }), 1);
+    if (pilotResult.journalId) assert.equal(await database.pilotJournal.count({ where: { id: pilotResult.journalId, organizationId: companyId, status: "POSTED" } }), 1);
     assert.equal(await database.companyDocument.count({ where: { id: pilotResult.documentId, organizationId: companyId } }), 1);
+    assert.equal(await database.pilotCommercialDocument.count({ where: { id: pilotResult.commercial.sale, organizationId: companyId, journal: { status: "POSTED" } } }), 1);
+    const restoredDoc = await database.companyDocument.findFirstOrThrow({ where: { id: pilotResult.documentId, organizationId: companyId }, include: { fileAsset: true } });
+    assert.equal(restoredDoc.fileAsset.organizationId, companyId);
+    const file = path.resolve(restoredFiles, restoredDoc.fileAsset.storageKey);
+    assert.ok(file.startsWith(restoredFiles + path.sep));
+    const bytes = await readFile(file);
+    assert.equal(bytes.length, restoredDoc.fileAsset.sizeBytes);
+    assert.equal(createHash("sha256").update(bytes).digest("hex"), restoredDoc.fileAsset.sha256);
+    console.log("PASS: combined database and private-file restore with matching tenant, byte count and SHA-256");
   }
   const restoredApp = await startApp(restore.dsn, smtpPort);
   servers.push(restoredApp);
@@ -365,6 +406,9 @@ try {
   });
   assert.equal(restored.status, 200);
   console.log("PASS: cold backup restored to a different PostgreSQL cluster and authenticated the recovered account");
+} catch (error) {
+  console.error(error);
+  throw error;
 } finally {
   await browser?.close();
   for (const server of servers) await server.stop();

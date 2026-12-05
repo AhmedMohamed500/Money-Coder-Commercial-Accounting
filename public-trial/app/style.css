@@ -122,8 +122,8 @@ th { background: var(--wash); }
 @media print {
   body { background: white; color: black; }
   .trial-shell { max-width: none; padding: 0; }
-  .trial-shell > :not(.trial-content), .trial-content > :not(.trial-report), .trial-report button,
-  .trial-report th:last-child, .trial-report td:last-child { display: none; }
+  body:not(:has(.v41-printable)) :is(.trial-shell > :not(.trial-content), .trial-content > :not(.trial-report), .trial-report button,
+  .trial-report th:last-child, .trial-report td:last-child) { display: none; }
   .trial-card { border: 0; padding: 0; }
   .trial-table { overflow: visible; }
   .trial-metrics { grid-template-columns: repeat(3, minmax(0, 1fr)); }

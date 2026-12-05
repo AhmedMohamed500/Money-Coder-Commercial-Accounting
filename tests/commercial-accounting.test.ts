@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { assertValidJournalLines } from "@/application/accounting/rules";
 import { addCommercialParty, advanceCommercial, commercialBook, commercialEntry, commercialFindings, commercialReport,
-  createCommercialDocument, discardCommercialDraft, gross, initializeCommercial, partyStatement, priceInvoice, setCommercialTax } from "@/application/public-trial/commercial";
+  createCommercialDocument, discardCommercialDraft, gross, initializeCommercial, partyStatement, priceInvoice, setCommercialTax, setPartyTerms, setSettlementTax, upgradeCommercial } from "@/application/public-trial/commercial";
 import type { CommercialDocument, DocumentInput } from "@/application/public-trial/commercial-types";
 import { closePeriod, createCompany, draftReversal, emptyTrial, saveDraft, selectCompany, transition, type Trial } from "@/application/public-trial/ledger";
 import { sandboxReports } from "@/application/public-trial/reports";
@@ -72,6 +72,8 @@ describe("commercial accounting sandbox", () => {
     const { state, customer, supplier } = fixture();
     const sale = post(state, invoice(state, customer, "sale"));
     const purchase = post(state, invoice(state, supplier, "purchase"));
+    setPartyTerms(state, supplier, 20, "210");
+    expect(() => invoice(state, supplier, "purchase", { reference: "above-supplier-limit" })).toThrow("COMMERCIAL_CREDIT_LIMIT");
     post(state, createCommercialDocument(state, { kind: "receipt", reference: "paid-sale", date: "2026-01-06", invoiceId: sale.id, amount: "90", treasury: "bank" }));
     post(state, createCommercialDocument(state, { kind: "payment", reference: "paid-purchase", date: "2026-01-06", invoiceId: purchase.id, amount: "110", treasury: "bank" }));
     const salesReturn = post(state, createCommercialDocument(state, { kind: "sales-credit", reference: "SC", date: "2026-01-07", invoiceId: sale.id, amount: "30", treasury: "bank" }));
@@ -134,5 +136,59 @@ describe("commercial accounting sandbox", () => {
     expect(commercialFindings(state, "2026-02-01")).toEqual([{ rule: "receivable-control", reference: "-1.00" }]);
     commercialEntry(state, overdue)!.lines[0].debitMinor++;
     expect(commercialFindings(state, "2026-02-01").map(issue => issue.rule)).toEqual(["commercial-journal", "receivable-control"]);
+  });
+
+  it("ages openings and invoices, settles multiple invoices, applies both advances and reverses original treasury entries historically", () => {
+    const { state, customer, supplier } = fixture();
+    setPartyTerms(state, customer, 30, "350");
+    setSettlementTax(state, "5", "10");
+    const openingCustomer = post(state, createCommercialDocument(state, { kind: "opening-receivable", reference: "AR-OPEN", date: "2026-01-01", dueDate: "2025-12-15", partyId: customer, amount: "50" }));
+    const openingSupplier = post(state, createCommercialDocument(state, { kind: "opening-payable", reference: "AP-OPEN", date: "2026-01-01", dueDate: "2025-12-15", partyId: supplier, amount: "40" }));
+    const a = post(state, invoice(state, customer, "sale", { reference: "S1", dueDate: "" }));
+    expect(a.dueDate).toBe("2026-02-04");
+    const b = post(state, invoice(state, customer, "sale", { reference: "S2" }));
+    expect(() => invoice(state, customer, "sale", { reference: "above-limit" })).toThrow("COMMERCIAL_CREDIT_LIMIT");
+    const purchase = post(state, invoice(state, supplier, "purchase"));
+    const create = (document: DocumentInput) => post(state, createCommercialDocument(state, document));
+    const check = (through: string) => commercialReport(state, through);
+    const receipt = create({ kind: "receipt", reference: "R1", date: "2026-01-06", treasury: "bank", withTax: true,
+      allocations: [{ invoiceId: a.id, amount: "60" }, { invoiceId: b.id, amount: "60" }] });
+    const payment = create({ kind: "payment", reference: "P1", date: "2026-01-06", treasury: "bank", withTax: true,
+      allocations: [{ invoiceId: purchase.id, amount: "30" }, { invoiceId: openingSupplier.id, amount: "20" }] });
+    expect([receipt.withheldMinor, payment.withheldMinor]).toEqual([600, 500]);
+    const customerAdvance = create({ kind: "customer-advance", reference: "ADV-C", date: "2026-01-07", treasury: "bank", partyId: customer, amount: "30" });
+    const supplierAdvance = create({ kind: "supplier-advance", reference: "ADV-S", date: "2026-01-07", treasury: "bank", partyId: supplier, amount: "25" });
+    create({ kind: "apply-advance", reference: "APPLY-C", date: "2026-01-08", advanceId: customerAdvance.id, allocations: [{ invoiceId: a.id, amount: "20" }] });
+    create({ kind: "apply-advance", reference: "APPLY-S", date: "2026-01-08", advanceId: supplierAdvance.id, allocations: [{ invoiceId: purchase.id, amount: "15" }] });
+    const transfer = create({ kind: "transfer", reference: "T1", date: "2026-01-09", treasury: "bank", amount: "10" });
+    expect(check("2026-01-09")).toMatchObject({ receivable: 13000, payable: 8500, bank: 6400, cash: 1000 });
+    expect(check("2026-02-01").invoices.find(item => item.document.id === openingCustomer.id)?.days).toBe(48);
+    for (const source of [receipt, payment, transfer]) create({ kind: "reversal", reversalOfId: source.id, reference: "REV-" + source.reference, date: "2026-02-02" });
+    expect(() => createCommercialDocument(state, { kind: "reversal", reversalOfId: receipt.id, reference: "duplicate", date: "2026-02-03" })).toThrow("COMMERCIAL_REVERSAL");
+    expect(commercialEntry(state, receipt)?.status).toBe("POSTED");
+    expect(check("2026-02-01")).toMatchObject({ receivable: 13000, payable: 8500, bank: 6400, cash: 1000 });
+    const end = check("2026-02-02");
+    expect(end).toMatchObject({ receivable: 25000, payable: 13500, bank: 500, cash: 0, receivableDifference: 0, payableDifference: 0 });
+    expect(end.advanceChecks.map(row => [row.ledger, row.difference])).toEqual([[1000, 0], [1000, 0]]);
+    expect(end.taxChecks.map(row => [row.ledger, row.difference])).toEqual([[1000, 0], [-2000, 0], [0, 0], [0, 0]]);
+    const statements = sandboxReports(state, "", "", "position", true);
+    expect(Object.fromEntries(statements.metrics)).toMatchObject({ Revenue: 20000, Expenses: 10000, "Net profit": 10000, Assets: 27500, Liabilities: 16500, Equity: 11000 });
+    expect(statements.checks).toEqual({ trial: true, position: true, debit: 37500, credit: 37500 });
+    expect(partyStatement(state, customer, "2026-02-02").at(-1)?.balance).toBe(25000);
+  });
+
+  it("extends a saved V4 chart without replacing its accounts or journals", () => {
+    const { state, customer } = fixture();
+    post(state, invoice(state, customer, "sale"));
+    const book = commercialBook(state)!;
+    for (const key of ["customerAdvance", "supplierAdvance", "openingEquity", "collectionTax", "withholdingTax"] as const) {
+      state.accounts = state.accounts.filter(account => account.id !== book.accounts[key]);
+      delete book.accounts[key];
+    }
+    const prior = structuredClone(state);
+    upgradeCommercial(state);
+    expect(state.journals).toEqual(prior.journals);
+    expect(state.accounts.slice(0, prior.accounts.length)).toEqual(prior.accounts);
+    expect(commercialReport(state, "2026-12-31").receivableDifference).toBe(0);
   });
 });

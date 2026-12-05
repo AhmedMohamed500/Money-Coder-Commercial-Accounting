@@ -173,6 +173,35 @@ try {
   await noOverflow(mobile);
   await mobile.screenshot({ path: join(evidence, "mobile-guardian-rtl.png"), fullPage: true });
 
+  await post(await draft(desktop, { kind: "sale", reference: "S-200", date: "2026-04-02", due: "2026-05-01", party: customer, amount: "20" }));
+  await desktop.getByLabel("Document type").selectOption("receipt");
+  await desktop.getByLabel("Commercial reference").fill("MULTI-V41");
+  await desktop.getByLabel("Document date").fill("2026-04-03");
+  await desktop.getByLabel("Allocate across invoices").check();
+  for (const [index, reference] of ["S-100", "S-200"].entries()) {
+    await desktop.locator(`[name="invoice-${index}"]`).selectOption({ label: reference });
+    await desktop.locator(`[name="applied-${index}"]`).fill("10");
+  }
+  await button(desktop, "Save document draft").click();
+  const multi = desktop.locator('[data-commercial-detail="MULTI-V41"]');
+  await multi.getByRole("table", { name: "Allocations" }).waitFor();
+  await post(multi);
+  await money(desktop, "Receivables", "50.00").waitFor();
+  await desktop.getByLabel("Document type").selectOption("reversal");
+  await desktop.getByLabel("Commercial reference").fill("REVERSE-V41");
+  await desktop.getByLabel("Document date").fill("2026-04-04");
+  await desktop.getByLabel("Document to reverse").selectOption({ label: "MULTI-V41" });
+  await button(desktop, "Save document draft").click();
+  const reversal = desktop.locator('[data-commercial-detail="REVERSE-V41"]');
+  await post(reversal);
+  await money(desktop, "Receivables", "70.00").waitFor();
+  await desktop.screenshot({ path: join(evidence, "sandbox-desktop-v41-reversal.png"), fullPage: true });
+  await desktop.emulateMedia({ media: "print" });
+  assert.ok(await reversal.isVisible());
+  const printed = await desktop.pdf({ path: join(evidence, "sandbox-synthetic-reversal.pdf"), format: "A4", printBackground: true });
+  assert.ok(printed.length > 4000, "Commercial reversal PDF must contain rendered content");
+  await desktop.emulateMedia({ media: "screen" });
+
   const coldLoadMs = [];
   for (let run = 0; run < 3; run++) {
     const context = await browser.newContext();
@@ -191,7 +220,7 @@ try {
   assert.ok(bytes < 2_500_000, `Static artifact exceeded 2.5 MB: ${bytes}`);
   const summary = { receivablesEGP: "48.00", payablesEGP: "47.00", commercialCashEGP: "5.00", commercialBankEGP: "5.00",
     controlDifferenceEGP: "0.00", browserRequests: requests.length, externalRequests: 0, browserErrors: faults.length,
-    protectedPathsReturning404: 6, staticFiles: inventory.files.length, bytes, coldLoadMs };
+    protectedPathsReturning404: 6, staticFiles: inventory.files.length, bytes, coldLoadMs, multiAllocationAndReversalEGP: "70.00" };
   await writeFile(join(evidence, "browser-summary.json"), JSON.stringify(summary, null, 2) + "\n");
   console.log(JSON.stringify(summary));
   console.log("V4 desktop and mobile workflow, legacy IndexedDB migration, keyboard navigation and route isolation passed.");
