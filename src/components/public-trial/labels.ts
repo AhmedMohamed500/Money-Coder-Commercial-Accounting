@@ -14,6 +14,13 @@ export const statusNames: Record<string, [string, string]> = {
   SAMPLE_REMOVED: ["أُزيل مرفق عيّنة", "Sample removed"], FINDING_ACKNOWLEDGED: ["رُوجعت ملاحظة", "Finding acknowledged"],
 };
 export const messages: Record<string, [string, string]> = {
+  WAREHOUSE_FORBIDDEN: ["صلاحيات المستودع لا تسمح بالإجراء.", "Your warehouse permissions do not allow this action."],
+  WAREHOUSE_VIEW_RESTRICTED: ["عرض الدفتر الكامل يتطلب صلاحية كل المستودعات وتكاليفها.", "The full workspace requires stock and cost access to each warehouse."],
+  BRIDGE_FILE: ["استخدم قالب CSV أو XLSX صالحًا بصفحة واحدة وقيم ثابتة.", "Use a valid single-sheet XLSX or CSV with literal values."],
+  BRIDGE_MAPPING: ["اربط كل عمود مطلوب بعمود مختلف من الملف.", "Map each required field to a distinct source column."],
+  BRIDGE_DUPLICATE: ["هذه الدفعة أو الرصيد الافتتاحي محفوظ من قبل.", "This batch or opening balance is already recorded."],
+  BRIDGE_VALIDATION: ["راجع أخطاء الدفعة. لم تُحفظ أي تغييرات.", "Resolve the batch errors. No changes were saved."],
+  BRIDGE_CONTROL_ACCOUNT: ["استخدم قالب الأرصدة الفرعية لهذا الحساب الرقابي.", "Use the subledger opening template for this control account."],
   STOCK_SETUP: ["فعّل مخزون الشركة أولًا.", "Enable inventory for this company."],
   STOCK_FIELDS: ["راجع بيانات الصنف أو المستودع أو مرجع الحركة.", "Check the item, warehouse, and movement reference."],
   STOCK_SCOPE: ["استخدم صنفًا ومستودعًا نشطين في الشركة الحالية.", "Use an active item and warehouse in this company."],

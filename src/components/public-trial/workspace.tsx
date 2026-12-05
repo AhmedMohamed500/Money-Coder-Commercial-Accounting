@@ -23,6 +23,7 @@ import { Operations } from "./operations-center";
 import { localized, messages, statusNames, warning, type Translate } from "./labels";
 import { CommercialControls, CommercialWorkspace, type CommercialDispatch } from "./commercial-workspace";
 import { InventoryWorkspace } from "./inventory-workspace";
+import { ExcelBridge } from "./excel-bridge";
 
 const viewNames: Record<View, Pair> = {
   dashboard:["لوحة التحكم","Dashboard"], setup:["رحلة إعداد الشركة","Company setup journey"], companies:["الشركات","Companies"], settings:["إعدادات الشركة","Company settings"],
@@ -30,11 +31,12 @@ const viewNames: Record<View, Pair> = {
   operations:["العمليات المالية","Financial operations"], commercial:["الفواتير والدفتر التجاري","Invoices & commercial books"], journal:["القيود اليومية","Journal entries"], review:["مراجعة القيود","Review queue"],
   posting:["الترحيل والعكس","Posting and reversals"], reports:["التقارير","Reports"], documents:["مستندات العيّنة","Sample documents"],
   inventory:["المخزون والتكاليف","Inventory and costs"],
+  bridge:["ترحيل Excel","Excel Bridge"],
   guardian:["Guardian","Guardian"], activity:["سجل النشاط","Activity log"],
 };
 const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] = [
   {name:["نظرة عامة","Overview"],icon:LayoutDashboard,items:[["dashboard"],["setup"]]},
-  {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"]]},
+  {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"],["bridge"]]},
   {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["commercial"],["inventory"],["journal"],["review"],["posting"]]},
   {name:["التقارير","Reports"],icon:ChartNoAxesCombined,items:[["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
   {name:["الرقابة","Controls"],icon:ShieldCheck,items:[["documents"],["guardian"],["activity"]]},
@@ -44,7 +46,7 @@ const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
 type Destination={view:View;report?:ReportView;mode?:ExperienceMode};
 const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},commercial:{view:"commercial"},review:{view:"review"},
-  inventory:{view:"inventory"},
+  inventory:{view:"inventory"}, bridge:{view:"bridge"},
   posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
   "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
   "report-ledger":{view:"reports",report:"ledger"},"report-trial":{view:"reports",report:"trial"},
@@ -315,6 +317,7 @@ export function TrialWorkspace() {
           {screen==="commercial"&&<CommercialWorkspace key={company.id+":"+commercialId} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial} focusDocument={commercialId}/>}
           {screen==="inventory"&&<InventoryWorkspace key={company.id} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial}
             professional={state.guided?.mode==="professional"} loadExample={startStockSample}/>}
+          {screen==="bridge"&&<ExcelBridge key={company.id} {...{state,t,busy,apply}}/>}
           {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}
             save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} openCommercial={openCommercial} describe={describeLines}/>}
           {screen==="periods"&&<Periods {...{state,t,busy,apply}}/>}

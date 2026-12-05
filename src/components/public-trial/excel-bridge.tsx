@@ -1,0 +1,105 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { applyBridge, reviewBridge, templates, type BridgeImport, type BridgeTemplate } from "@/application/public-trial/excel-bridge";
+import { decimal, type Trial } from "@/application/public-trial/ledger";
+import { csvTemplate, readBridgeFile, spreadsheetTemplate } from "@/application/public-trial/spreadsheet";
+import type { Apply } from "./guided-views";
+import { localized, messages, type Translate } from "./labels";
+
+const labels = {
+  accounts: ["دليل الحسابات", "Chart of accounts"], customers: ["العملاء", "Customers"], suppliers: ["الموردون", "Suppliers"],
+  products: ["الأصناف", "Products"], warehouses: ["المستودعات", "Warehouses"], "opening-stock": ["مخزون افتتاحي", "Opening stock"],
+  "customer-opening": ["أرصدة العملاء الافتتاحية", "Customer opening balances"], "supplier-opening": ["أرصدة الموردين الافتتاحية", "Supplier opening balances"],
+  "opening-trial": ["ميزان افتتاحي", "Opening trial balance"], "historical-journals": ["قيود تاريخية", "Historical journals"],
+} as const;
+type Loaded = Awaited<ReturnType<typeof readBridgeFile>>;
+type Reviewed = ReturnType<typeof reviewBridge> & { batch: BridgeImport };
+const save = (blob: Blob, name: string) => {
+  const href = URL.createObjectURL(blob);
+  const link = Object.assign(document.createElement("a"), { href, download: name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+};
+export function ExcelBridge({ state, apply, busy, t }: { state: Trial; apply: Apply; busy: boolean; t: Translate }) {
+  const [template, setTemplate] = useState<BridgeTemplate>("accounts");
+  const [data, setData] = useState<Loaded>();
+  const [mapping, setMapping] = useState<Record<string, number>>({});
+  const [review, setReview] = useState<Reviewed>();
+  const [approved, setApproved] = useState(false);
+  const [error, setError] = useState("");
+  const pending = useRef(0);
+  const columns = [...templates[template]];
+  const history = state.bridge?.[state.companyId] ?? [];
+  function reset() { setData(undefined); setMapping({}); setReview(undefined); setApproved(false); setError(""); }
+  function download(xlsx: boolean) {
+    const name = "money-coder-" + template;
+    if (xlsx) save(new Blob([Uint8Array.from(spreadsheetTemplate(columns, "Money Coder Import"))], {
+      type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }), name + ".xlsx");
+    else save(new Blob([csvTemplate(columns)], { type: "text/csv;charset=utf-8" }), name + ".csv");
+  }
+  async function open(file: File | undefined) {
+    const key = ++pending.current;
+    reset();
+    if (!file) return;
+    try {
+      const loaded = await readBridgeFile(file);
+      if (pending.current !== key) return;
+      setData(loaded);
+      setMapping(Object.fromEntries(columns.map(column => [column, loaded.headers.findIndex(key => key.trim().toLowerCase() === column.toLowerCase())])));
+    } catch { if (pending.current === key) setError("BRIDGE_FILE"); }
+  }
+  function validate() {
+    if (!data) return;
+    setApproved(false); setReview(undefined); setError("");
+    try {
+      const chosen = columns.map(column => mapping[column] ?? -1);
+      if (chosen.some(index => index < 0) || new Set(chosen).size !== columns.length) throw new Error("BRIDGE_MAPPING");
+      const batch = { template, fingerprint: data.fingerprint, records: data.rows.map(row => Object.fromEntries(columns.map(column => [column, row[mapping[column]] ?? ""]))) };
+      setReview({ ...reviewBridge(state, batch), batch });
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "BRIDGE_FILE"); }
+  }
+  return <div className="v5-inventory">
+    <section className="trial-card"><h2>{t("مركز ترحيل Excel", "Excel Bridge")}</h2>
+      <p className="inventory-guide">{t("استخدم ملفات تدريب افتراضية. القراءة والمعاينة تتمان على جهازك. القيود والأرصدة المالية تُحفظ كمسودات للمتابعة.", "Use fictional training files. Reading and validation happen on this device. Financial entries are saved as drafts for review.")}</p>
+      <div className="trial-fields">
+        <label>{t("نوع الترحيل", "Import template")}<select name="bridgeTemplate" value={template} onChange={event => {
+          pending.current++; reset(); setTemplate(event.target.value as BridgeTemplate);
+        }}>{(Object.keys(labels) as BridgeTemplate[]).map(key => <option value={key} key={key}>{localized(t, labels[key])}</option>)}</select></label>
+        <button className="trial-secondary" type="button" onClick={() => download(false)}>{t("تنزيل قالب CSV", "Download CSV template")}</button>
+        <button className="trial-secondary" type="button" onClick={() => download(true)}>{t("تنزيل قالب Excel", "Download Excel template")}</button>
+        <label>{t("ملف افتراضي", "Fictional file")}<input key={template} type="file" name="bridgeFile" accept=".xlsx,.csv"
+          onChange={event => void open(event.target.files?.[0])}/></label>
+      </div>
+      {error && <p role="alert">{messages[error] ? localized(t, messages[error]) : t("تعذرت قراءة الملف أو التحقق منه.", "The file could not be read or validated.")}</p>}
+    </section>
+    {data && <section className="trial-card"><h3>{t("معاينة وربط الأعمدة", "Preview and map columns")}</h3>
+      <p>{t("عدد الصفوف", "Rows")} {data.rows.length} · <bdi title={data.fingerprint}>{data.fingerprint.slice(0, 12)}</bdi></p>
+      <div className="trial-fields">{columns.map(column => <label key={column}><bdi>{column}</bdi><select value={mapping[column] ?? -1} onChange={event => {
+        setMapping({ ...mapping, [column]: Number(event.target.value) }); setReview(undefined); setApproved(false);
+      }}><option value={-1}>{t("اختر عمودًا", "Choose a column")}</option>{data.headers.map((name, index) => <option key={index} value={index}>{name}</option>)}</select></label>)}</div>
+      <div className="trial-table inventory-table" tabIndex={0} role="region" aria-label={t("أول 8 صفوف", "First 8 rows")}>
+        <table><thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
+          <tbody>{data.rows.slice(0, 8).map((row, index) => <tr key={index}>{columns.map(column => <td key={column}>{row[mapping[column]] || "—"}</td>)}</tr>)}</tbody></table>
+      </div>
+      <button type="button" onClick={validate}>{t("تحقق دون حفظ", "Validate without saving")}</button>
+    </section>}
+    {review && <section className="trial-card"><h3>{t("نتيجة التحقق والمطابقة", "Validation and reconciliation")}</h3>
+      <p>{t("صفوف", "Rows")} {review.count} · {t("مسودات", "Drafts")} {review.drafts} · {t("مدين", "Debit")} <bdi>{decimal(review.debit)}</bdi>
+        {" · "}{t("دائن", "Credit")} <bdi>{decimal(review.credit)} EGP</bdi></p>
+      {review.errors.length ? <ol>{review.errors.map(issue => <li key={issue.row + issue.code}>{t("الصف", "Row")} {issue.row} ·
+        {" "}{messages[issue.code] ? localized(t, messages[issue.code]) : issue.code}</li>)}</ol> : <>
+        <p>{t("الدفعة اجتازت التحقق. لو وافقت، تُحفظ الدفعة كاملة للشركة المختارة.", "Validation passed. Approve to save the entire batch to the selected company.")}</p>
+        <label className="inventory-check"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)}/>
+          {t("راجعت البيانات وأوافق على الحفظ التجريبي", "I reviewed the fictional batch and approve saving it")}</label>
+        <button type="button" disabled={busy || !approved} onClick={() => void apply(next => applyBridge(next, review.batch), reset)}>
+          {t("حفظ دفعة الترحيل", "Save import batch")}</button>
+      </>}
+    </section>}
+    <section className="trial-card"><h3>{t("سجل دفعات الشركة", "Company import history")}</h3>
+      {history.length ? <ul className="trial-list">{history.map(row => <li key={row.fingerprint}><span>{localized(t, labels[row.template])} · {row.count}</span>
+        <bdi>{row.at.slice(0, 10)} · {row.fingerprint.slice(0, 12)}</bdi></li>)}</ul> : <p>{t("لا توجد دفعات محفوظة.", "No saved batches.")}</p>}
+    </section>
+  </div>;
+}

@@ -4,6 +4,7 @@ import type { Account, JournalEntry, LedgerState, TrialAccountRole } from "@/dom
 import type { GuidedPreferences } from "./guidance";
 import type { CompanyCommercialBook } from "./commercial-types";
 import type { InventoryBook } from "./inventory";
+import type { BridgeHistory } from "./excel-bridge";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -16,6 +17,7 @@ export type Trial = LedgerState & {
   guided?: GuidedPreferences;
   commercial?: Record<string, CompanyCommercialBook>;
   inventory?: Record<string, InventoryBook>;
+  bridge?: Record<string, BridgeHistory[]>;
 };
 export const emptyTrial = (): Trial => ({ version: 1, revision: 0, companyId: "", locale: "ar", companies: [], documents: [], history: [], acknowledgements: [], accounts: [], financialPeriods: [], journals: [] });
 export const classes = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"] as const;
