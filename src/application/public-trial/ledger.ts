@@ -2,6 +2,7 @@ import { assertOpenPeriod, assertPostingAccounts, assertUniqueJournalReference, 
 import type { AccountClass, FinancialStatementGroup, NormalBalance } from "@/domain/accounting/types";
 import type { Account, JournalEntry, LedgerState, TrialAccountRole } from "@/domain/demo/types";
 import type { GuidedPreferences } from "./guidance";
+import type { CompanyCommercialBook } from "./commercial-types";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -12,6 +13,7 @@ export type Trial = LedgerState & {
   history: { id: string; organizationId: string; entryId?: string; action: string; at: string }[];
   acknowledgements: { organizationId: string; entryId: string; rule: string; revision: number }[];
   guided?: GuidedPreferences;
+  commercial?: Record<string, CompanyCommercialBook>;
 };
 export const emptyTrial = (): Trial => ({ version: 1, revision: 0, companyId: "", locale: "ar", companies: [], documents: [], history: [], acknowledgements: [], accounts: [], financialPeriods: [], journals: [] });
 export const classes = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"] as const;
@@ -102,7 +104,7 @@ export function parseAmount(value: string) {
 export const decimal = (minor: number) => (minor / 100).toFixed(2);
 export type EditableLine = { accountId: string; debit: string; credit: string };
 type DraftInput = {
-  id?: string; source: "OPENING" | "MANUAL"; reference: string; date: string; memo: string; sourceDocumentId?: string; lines: EditableLine[];
+  id?: string; source: "OPENING" | "MANUAL" | "COMMERCIAL"; reference: string; date: string; memo: string; sourceDocumentId?: string; lines: EditableLine[];
 };
 export function journal(state: Trial, journalId: string) {
   return state.journals.find(item => item.id === journalId && item.organizationId === state.companyId) ?? fail("ENTRY");
@@ -145,10 +147,13 @@ export function saveDraft(state: Trial, input: DraftInput) {
   event(state, organizationId, original ? "DRAFT_UPDATED" : "DRAFT_CREATED", entry.id);
   return entry;
 }
-export function transition(state: Trial, journalId: string, action: "submit" | "approve" | "post" | "return") {
+export type JournalAction = "submit" | "approve" | "post" | "return";
+export function transition(state: Trial, journalId: string, action: JournalAction, channel: "journal" | "commercial" = "journal") {
   const entry = journal(state, journalId);
+  if ((entry.source === "COMMERCIAL") !== (channel === "commercial")) fail("COMMERCIAL_WORKFLOW");
   const expected = { submit: "DRAFT", approve: "PENDING_APPROVAL", post: "APPROVED", return: "PENDING_APPROVAL" }[action];
-  if (entry.status !== expected) fail("STATUS");
+  const returnCommercialApproval = channel === "commercial" && action === "return" && entry.status === "APPROVED";
+  if (entry.status !== expected && !returnCommercialApproval) fail("STATUS");
   if (action !== "return") validate(state, entry);
   if (action === "post" && entry.reversalOfId) {
     const original = journal(state, entry.reversalOfId);
@@ -163,10 +168,12 @@ export function transition(state: Trial, journalId: string, action: "submit" | "
   if (action === "approve") { entry.status = "APPROVED"; entry.approvedAt = now(); entry.approvedByRole = "COMPANY_OWNER"; }
   if (action === "post") { entry.status = "POSTED"; entry.postedAt = now(); }
   if (action === "return") entry.status = "DRAFT";
+  if (returnCommercialApproval) { delete entry.approvedAt; delete entry.approvedByRole; }
   event(state, entry.organizationId, entry.status, entry.id);
 }
 export function draftReversal(state: Trial, originalId: string, date: string, memo: string) {
   const original = journal(state, originalId);
+  if (original.source === "COMMERCIAL") fail("COMMERCIAL_WORKFLOW");
   if (original.status !== "POSTED" || original.source === "REVERSAL" || date < original.date || !field(memo, 240) ||
     state.journals.some(entry => entry.organizationId === original.organizationId && entry.reversalOfId === originalId)) fail("REVERSAL");
   const result = saveDraft(state, { source: "MANUAL", date, memo, reference: "REV-" + id(),

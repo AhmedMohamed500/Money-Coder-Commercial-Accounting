@@ -9,6 +9,7 @@
     "build:public-trial": "node scripts/build-public-trial.mjs",
     "serve:public-trial": "node scripts/public-trial-host.mjs",
     "test:public-trial": "node scripts/test-public-trial.mjs",
+    "test:commercial": "node scripts/test-commercial-workspace.mjs",
     "prepare:demo-deploy": "node scripts/prepare-demo-deployment.mjs",
     "verify:demo-artifact": "node scripts/verify-demo-artifact.mjs",
     "test:isolation:demo": "node scripts/test-demo-route-isolation.mjs",

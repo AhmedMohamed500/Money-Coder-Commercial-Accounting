@@ -8,6 +8,7 @@ import "./orange-workspace.css";
 export const metadata: Metadata = {
   title: "Money Coder | المحاسبة التجارية",
   description: "تجربة محاسبية مجانية ببيانات افتراضية محفوظة محليًا في المتصفح.",
+  icons: { icon: "/brand-icon.svg" },
 };
 
 export default function Layout({ children }: { children: ReactNode }) {

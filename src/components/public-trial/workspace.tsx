@@ -9,6 +9,7 @@ import { createGuidedCompany, operations } from "@/application/public-trial/oper
 import { createOrangeExampleCompany } from "@/application/public-trial/orange-example-company";
 import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
+import { commercialBook, commercialFindings } from "@/application/public-trial/commercial";
 import type { Account, JournalEntry } from "@/domain/demo/types";
 import { Brand } from "./brand";
 import { DraftEditor, onForm, value, type DraftValues } from "./editor";
@@ -18,18 +19,19 @@ import { Numbers } from "./metric-grid";
 import { CompanyWizard, Journey, steps } from "./onboarding";
 import { Operations } from "./operations-center";
 import { localized, messages, statusNames, warning, type Translate } from "./labels";
+import { CommercialControls, CommercialWorkspace } from "./commercial-workspace";
 
 const viewNames: Record<View, Pair> = {
   dashboard:["لوحة التحكم","Dashboard"], setup:["رحلة إعداد الشركة","Company setup journey"], companies:["الشركات","Companies"], settings:["إعدادات الشركة","Company settings"],
   accounts:["دليل الحسابات","Chart of accounts"], periods:["الفترات المالية","Financial periods"], opening:["الأرصدة الافتتاحية","Opening balances"],
-  operations:["العمليات المالية","Financial operations"], journal:["القيود اليومية","Journal entries"], review:["مراجعة القيود","Review queue"],
+  operations:["العمليات المالية","Financial operations"], commercial:["الفواتير والدفتر التجاري","Invoices & commercial books"], journal:["القيود اليومية","Journal entries"], review:["مراجعة القيود","Review queue"],
   posting:["الترحيل والعكس","Posting and reversals"], reports:["التقارير","Reports"], documents:["مستندات العيّنة","Sample documents"],
   guardian:["Guardian","Guardian"], activity:["سجل النشاط","Activity log"],
 };
 const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] = [
   {name:["نظرة عامة","Overview"],icon:LayoutDashboard,items:[["dashboard"],["setup"]]},
   {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"]]},
-  {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["journal"],["review"],["posting"]]},
+  {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["commercial"],["journal"],["review"],["posting"]]},
   {name:["التقارير","Reports"],icon:ChartNoAxesCombined,items:[["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
   {name:["الرقابة","Controls"],icon:ShieldCheck,items:[["documents"],["guardian"],["activity"]]},
 ];
@@ -37,7 +39,7 @@ const channelName="money-coder-public-trial-v1";
 const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"?"accounts":view==="guardian"?"guardian":view==="reports"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
 type Destination={view:View;report?:ReportView;mode?:ExperienceMode};
-const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},review:{view:"review"},
+const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},commercial:{view:"commercial"},review:{view:"review"},
   posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
   "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
   "report-ledger":{view:"reports",report:"ledger"},"report-trial":{view:"reports",report:"trial"},
@@ -53,6 +55,7 @@ export function TrialWorkspace() {
   const [period,setPeriod]=useState("");
   const [account,setAccount]=useState("");
   const [entryId,setEntryId]=useState("");
+  const [commercialId,setCommercialId]=useState("");
   const [operation,setOperation]=useState("");
   const [wizard,setWizard]=useState(false);
   const [error,setError]=useState("");
@@ -75,7 +78,8 @@ export function TrialWorkspace() {
   const accounts=useMemo(()=>state.accounts.filter(item=>item.organizationId===state.companyId),[state.accounts,state.companyId]);
   const entries=useMemo(()=>state.journals.filter(item=>item.organizationId===state.companyId),[state.journals,state.companyId]);
   const periods=state.financialPeriods.filter(item=>item.organizationId===state.companyId);
-  const issueCount=findings(state).length;
+  const commercialThrough=company ? `${company.year}-12-31` : "";
+  const issueCount=findings(state).length+(commercialThrough ? commercialFindings(state,commercialThrough).length : 0);
   const reviewCount=entries.filter(entry=>entry.status==="PENDING_APPROVAL").length;
   const approvedCount=entries.filter(entry=>entry.status==="APPROVED").length;
   const opened=entries.find(entry=>entry.id===entryId);
@@ -129,6 +133,7 @@ export function TrialWorkspace() {
   };
   function navigate(view:View,nextReport?:ReportView,template?:string) {
     setScreen(view);setNavMobile(false);setError("");setUpdated(false);setContext("");setEntryId("");
+    setCommercialId("");
     if(view==="operations")setOperation(template??"");
     if(view==="reports"){
       setReportMenu(nextReport===undefined);
@@ -147,6 +152,7 @@ export function TrialWorkspace() {
   }
   function openLedger(id:string){navigate("reports","ledger");setAccount(id);}
   function openJournal(id:string){navigate("journal");setEntryId(id);}
+  function openCommercial(id:string){navigate("commercial");setCommercialId(id);}
   function addEntry(draft:DraftValues) {
     let id="";
     void apply(next=>{
@@ -289,14 +295,15 @@ export function TrialWorkspace() {
             </section>}
           {screen==="accounts"&&<Accounts key={company.id} {...{accounts,entries,busy,apply,t}} ledger={openLedger}/>}
           {screen==="operations"&&<Operations key={company.id} {...{state,accounts,t,busy,navigate}} selected={operation} choose={setOperation} context={setContext} save={addEntry}/>}
+          {screen==="commercial"&&<CommercialWorkspace key={company.id+":"+commercialId} {...{state,t,busy,apply,openJournal}} focusDocument={commercialId}/>}
           {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}
-            save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} describe={describeLines}/>}
+            save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} openCommercial={openCommercial} describe={describeLines}/>}
           {screen==="periods"&&<Periods {...{state,t,busy,apply}}/>}
           {screen==="reports"&&<Reports key={company.id+report} {...{state,accounts,report,period,account,t,english}} choose={next=>{
             setReport(next);setReportMenu(false);if(next==="ledger"&&!account)setAccount(accounts.find(item=>item.postingAllowed)?.id??"");mark("reports",next);
           }} changePeriod={setPeriod} changeAccount={setAccount} open={openJournal} ledger={openLedger} documents={()=>navigate("documents")}/>}
           {screen==="documents"&&<Documents {...{state,t,busy,apply}}/>}
-          {screen==="guardian"&&<Guardian {...{state,t,busy,apply}} open={openJournal}/>}
+          {screen==="guardian"&&<><Guardian {...{state,t,busy,apply}} open={openJournal}/><CommercialControls {...{state,t}} through={commercialThrough} open={openCommercial}/></>}
           {screen==="activity"&&<ActivityLog {...{state,t}} open={openJournal}/>}
         </div>
         <aside id="workspace-guide" className="v2-assistant" data-mobile={guideMobile}>
@@ -357,9 +364,10 @@ function Dashboard({state,company,accounts,entries,period,periods,mode,english,t
   </>;
 }
 
-function Journals({state,entries,accounts,screen,opened,busy,t,apply,mode,save,select,navigate,openLedger,describe}:{
+function Journals({state,entries,accounts,screen,opened,busy,t,apply,mode,save,select,navigate,openLedger,openCommercial,describe}:{
   state:Trial;entries:JournalEntry[];accounts:Account[];screen:View;opened?:JournalEntry;busy:boolean;t:Translate;apply:Apply;mode:ExperienceMode;
   save:(draft:DraftValues)=>void;select:(id:string)=>void;navigate:(view:View,report?:ReportView)=>void;openLedger:(id:string)=>void;describe:(lines:EditableLine[])=>void;
+  openCommercial:(id:string)=>void;
 }) {
   const [search,setSearch]=useState("");
   const [filter,setFilter]=useState("");
@@ -370,6 +378,8 @@ function Journals({state,entries,accounts,screen,opened,busy,t,apply,mode,save,s
   const isOpening=screen==="opening";
   const opening=entries.find(entry=>entry.source==="OPENING");
   const detail=opened??(isOpening?opening:undefined);
+  const commercial=detail?.source==="COMMERCIAL";
+  const commercialDocument=commercial?commercialBook(state)?.documents.find(item=>item.journalId===detail.id):undefined;
   const status=(key:string)=>statusNames[key]?localized(t,statusNames[key]):key;
   const selectable=entries.filter(entry=>(screen==="review"?["PENDING_APPROVAL","DRAFT"].includes(entry.status):screen==="posting"?["APPROVED","POSTED","REVERSED"].includes(entry.status):true)&&
     (!filter||entry.status===filter)&&(entry.reference+" "+entry.memo).toLowerCase().includes(search.trim().toLowerCase())).reverse();
@@ -399,25 +409,26 @@ function Journals({state,entries,accounts,screen,opened,busy,t,apply,mode,save,s
           <td><button className="trial-text" onClick={()=>openLedger(line.accountId)}>{t("الأستاذ","Ledger")}</button></td></tr>)}</tbody></table></div>
       <Impact {...{accounts,t,state}} lines={detail.lines.map(line=>({accountId:line.accountId,debit:decimal(line.debitMinor),credit:decimal(line.creditMinor)}))} posted={isLedgerEntry(detail)} date={detail.date}/>
       <div className="trial-actions">
+        {commercialDocument&&<button className="trial-secondary" onClick={()=>openCommercial(commercialDocument.id)}>{t("افتح المستند التجاري","Open commercial document")}</button>}
         {detail.reversalOfId&&<button className="trial-secondary" onClick={()=>select(detail.reversalOfId!)}>{t("القيد الأصلي","Original entry")}</button>}
         {detail.reversedById&&<button className="trial-secondary" onClick={()=>select(detail.reversedById!)}>{t("القيد العكسي","Reversal entry")}</button>}
         {detail.sourceDocumentId&&<button className="trial-secondary" onClick={()=>navigate("documents")}>{t("عرض مرفق العينة","Show sample attachment")}</button>}
-        {detail.status==="DRAFT"&&<button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"submit"))}>{t("إرسال للمراجعة","Submit for review")}</button>}
-        {detail.status==="PENDING_APPROVAL"&&<>
+        {!commercial&&detail.status==="DRAFT"&&<button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"submit"))}>{t("إرسال للمراجعة","Submit for review")}</button>}
+        {!commercial&&detail.status==="PENDING_APPROVAL"&&<>
           <button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"approve"))}>{t("محاكاة الاعتماد","Simulate approval")}</button>
           <button className="trial-secondary" disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"return"))}>{t("إرجاع لمسودة","Return to draft")}</button></>}
-        {detail.status==="APPROVED"&&confirm!==detail.id&&<button disabled={busy} onClick={()=>setConfirm(detail.id)}>{t("ترحيل القيد","Post entry")}</button>}
+        {!commercial&&detail.status==="APPROVED"&&confirm!==detail.id&&<button disabled={busy} onClick={()=>setConfirm(detail.id)}>{t("ترحيل القيد","Post entry")}</button>}
         {isLedgerEntry(detail)&&<><button className="trial-secondary" onClick={()=>openLedger(detail.lines[0].accountId)}>{t("عرض دفتر الأستاذ","View general ledger")}</button>
           <button className="trial-secondary" onClick={()=>navigate("reports","trial")}>{t("عرض ميزان المراجعة","View trial balance")}</button>
           <button className="trial-secondary" onClick={()=>navigate("reports","position")}>{t("عرض أثر العملية على القوائم","View statement impact")}</button></>}
       </div>
-      {detail.status==="APPROVED"&&confirm===detail.id&&<div className="v2-callout">
+      {!commercial&&detail.status==="APPROVED"&&confirm===detail.id&&<div className="v2-callout">
         <p>{t("ترحيل القيد يحدّث دفاتر الشركة وتقاريرها. راجع الأطراف والتاريخ قبل التأكيد.","Posting updates the company ledger and reports. Check both sides and the date before confirming.")}</p>
         <div className="trial-actions"><button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"post"),()=>setConfirm(""))}>{t("أكد الترحيل","Confirm posting")}</button>
         <button className="trial-secondary" onClick={()=>setConfirm("")}>{t("إلغاء","Cancel")}</button></div>
       </div>}
-      {detail.status==="DRAFT"&&detail.source!=="REVERSAL"&&<DraftEditor key={detail.id+":"+detail.revision} original={detail} opening={detail.source==="OPENING"} {...editor}/>}
-      {detail.status==="POSTED"&&detail.source!=="REVERSAL"&&!entries.some(entry=>entry.reversalOfId===detail.id)&&<details className="v2-glossary">
+      {!commercial&&detail.status==="DRAFT"&&detail.source!=="REVERSAL"&&<DraftEditor key={detail.id+":"+detail.revision} original={detail} opening={detail.source==="OPENING"} {...editor}/>}
+      {!commercial&&detail.status==="POSTED"&&detail.source!=="REVERSAL"&&!entries.some(entry=>entry.reversalOfId===detail.id)&&<details className="v2-glossary">
         <summary>{t("إنشاء قيد عكسي","Create reversal")}</summary>
         <form className="trial-fields" onSubmit={event=>onForm(event,form=>{
           let id="";void apply(next=>{id=draftReversal(next,detail.id,value(form,"date"),value(form,"reason")).id;},()=>select(id));

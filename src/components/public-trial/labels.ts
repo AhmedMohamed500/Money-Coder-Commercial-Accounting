@@ -14,6 +14,13 @@ export const statusNames: Record<string, [string, string]> = {
   SAMPLE_REMOVED: ["أُزيل مرفق عيّنة", "Sample removed"], FINDING_ACKNOWLEDGED: ["رُوجعت ملاحظة", "Finding acknowledged"],
 };
 export const messages: Record<string, [string, string]> = {
+  COMMERCIAL_SETUP: ["راجع إعداد الدفتر التجاري. يحتاج ٨ أكواد حسابات متاحة.", "Check commercial setup. Eight unused account codes are required."],
+  COMMERCIAL_FIELDS: ["راجع تاريخ العملية والبنود والكمية والقيمة.", "Check the document dates, quantities and amounts."],
+  COMMERCIAL_TARGET: ["اختر طرفًا أو فاتورة مرحّلة تخص الشركة، وراجع ترتيب التواريخ.", "Choose a party or posted invoice in this company and check the date order."],
+  COMMERCIAL_REFERENCE: ["الاسم أو مرجع المستند مستخدم بالفعل.", "This party name or document reference is already in use."],
+  COMMERCIAL_ALLOCATION: ["القيمة تتجاوز المتاح أو الرصيد اتغيّر. ارجع للمسودة وأنشئها بالقيمة الحالية.", "The amount exceeds the available balance or it changed. Return to draft and recreate with current amounts."],
+  COMMERCIAL_MISMATCH: ["القيد لا يطابق المستند. راجع ملاحظات Guardian.", "The journal differs from its source document. Check Guardian."],
+  COMMERCIAL_WORKFLOW: ["راجع هذه العملية من الدفتر التجاري.", "Review this entry in the commercial workspace."],
   COMPANY: ["اختر شركة أولًا.", "Choose a company first."], COMPANY_FIELDS: ["راجع الاسم والنشاط والسنة وتاريخ الافتتاح.", "Check the name, activity, year and opening date."],
   LIMIT: ["وصلت إلى حد التخزين للتجربة.", "The sandbox limit has been reached."],
   ACCOUNT: ["استخدم حسابات نشطة وقابلة للترحيل تخص الشركة.", "Use active posting accounts in this company."],
