@@ -44,9 +44,9 @@ const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] =
 const channelName="money-coder-public-trial-v1";
 const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"?"accounts":view==="guardian"?"guardian":view==="reports"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
-type Destination={view:View;report?:ReportView;mode?:ExperienceMode};
+type Destination={view:View;report?:ReportView;mode?:ExperienceMode;trade?:boolean};
 const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},commercial:{view:"commercial"},review:{view:"review"},
-  inventory:{view:"inventory"}, bridge:{view:"bridge"},
+  inventory:{view:"inventory"}, trade:{view:"inventory",trade:true}, bridge:{view:"bridge"},
   posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
   "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
   "report-ledger":{view:"reports",report:"ledger"},"report-trial":{view:"reports",report:"trial"},
@@ -74,6 +74,7 @@ export function TrialWorkspace() {
   const [guideMobile,setGuideMobile]=useState(false);
   const [context,setContext]=useState("");
   const [landingDestination,setLandingDestination]=useState<Destination>();
+  const [openTrade,setOpenTrade]=useState(false);
   const lock=useRef(false);
   const broadcast=useRef<BroadcastChannel|null>(null);
   const main=useRef<HTMLDivElement>(null);
@@ -113,6 +114,7 @@ export function TrialWorkspace() {
         setState(current);
         if(activeCompany(current)){
           setScreen(target.view);
+          setOpenTrade(Boolean(target.trade));
           if(target.report)setReport(target.report);
           if(target.report==="ledger")setAccount(current.accounts.find(item=>item.organizationId===current.companyId&&item.postingAllowed)?.id??"");
         }else setLandingDestination(target);
@@ -140,7 +142,7 @@ export function TrialWorkspace() {
   };
   function navigate(view:View,nextReport?:ReportView,template?:string) {
     setScreen(view);setNavMobile(false);setError("");setUpdated(false);setContext("");setEntryId("");
-    setCommercialId("");
+    setCommercialId("");setOpenTrade(false);
     if(view==="operations")setOperation(template??"");
     if(view==="reports"){
       setReportMenu(nextReport===undefined);
@@ -210,6 +212,7 @@ export function TrialWorkspace() {
     },()=>{
       setWizard(false);setPeriod("");
       navigate(landingDestination?.view??"dashboard",landingDestination?.report);
+      setOpenTrade(Boolean(landingDestination?.trade));
       if(landingDestination?.report==="ledger")setAccount(firstAccount);
       setLandingDestination(undefined);
     });
@@ -315,7 +318,7 @@ export function TrialWorkspace() {
           {screen==="accounts"&&<Accounts key={company.id} {...{accounts,entries,busy,apply,t}} ledger={openLedger}/>}
           {screen==="operations"&&<Operations key={company.id} {...{state,accounts,t,busy,navigate}} selected={operation} choose={setOperation} context={setContext} save={addEntry}/>}
           {screen==="commercial"&&<CommercialWorkspace key={company.id+":"+commercialId} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial} focusDocument={commercialId}/>}
-          {screen==="inventory"&&<InventoryWorkspace key={company.id} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial}
+          {screen==="inventory"&&<InventoryWorkspace key={company.id+":"+openTrade} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial} initialTab={openTrade?"trade":undefined}
             professional={state.guided?.mode==="professional"} loadExample={startStockSample}/>}
           {screen==="bridge"&&<ExcelBridge key={company.id} {...{state,t,busy,apply}}/>}
           {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}

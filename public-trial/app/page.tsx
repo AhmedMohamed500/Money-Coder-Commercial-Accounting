@@ -77,6 +77,24 @@ export default function Landing() {
         </article>
       </div>
     </section>
+    <section className="v3-experience v3-wrap" aria-labelledby="v3-commerce-title">
+      <header className="v3-section-title"><h2 id="v3-commerce-title">من أوامر التجارة إلى <em>الأستاذ العام</em></h2>
+        <p>اتبع حركة الأصناف والأرصدة بين المستندات والتقارير في شركة افتراضية.</p></header>
+      <div className="v3-mode-cards">
+        <article><div className="v3-tile-icon"><ClipboardCheck aria-hidden/></div><h3>الشراء والبيع</h3>
+          <p>ابدأ بطلب شراء أو عرض بيع، وسجّل الاستلام أو التسليم الجزئي. راجع مطابقة الفاتورة وأثرها قبل الترحيل.</p>
+          <a className="v3-inline-link" href="/trial#trade">جرّب أوامر الشراء والبيع <ArrowLeft aria-hidden/></a></article>
+        <article><div className="v3-tile-icon"><Layers3 aria-hidden/></div><h3>المخزون والتكاليف</h3>
+          <p>تابع الأصناف والمستودعات والجرد. قارن المتوسط المرجّح وFIFO وراجع تسوية المخزون مع الأستاذ.</p>
+          <a className="v3-inline-link" href="/trial#inventory">افتح تجربة المخزون <ArrowLeft aria-hidden/></a></article>
+        <article><div className="v3-tile-icon"><FileText aria-hidden/></div><h3>ترحيل Excel</h3>
+          <p>نزّل قالبًا، وطابق الأعمدة، وتحقّق من الصفوف والأرصدة الافتتاحية. تُقرأ ملفات XLSX وCSV التدريبية داخل المتصفح.</p>
+          <a className="v3-inline-link" href="/trial#bridge">افتح Excel Bridge <ArrowLeft aria-hidden/></a></article>
+        <article><div className="v3-tile-icon"><Building2 aria-hidden/></div><h3>مراجعة دفاتر الشركات</h3>
+          <p>تنقّل بين دفاتر افتراضية وجرّب مراجعة القيود والاعتماد. الصلاحيات هنا محاكاة تدريبية داخل المتصفح.</p>
+          <a className="v3-inline-link" href="/trial#review">افتح قائمة مراجعة القيود <ArrowLeft aria-hidden/></a></article>
+      </div>
+    </section>
     <section className="v3-controls v3-wrap" aria-label="الرقابة وترابط البيانات" data-v3-reveal>
       <article className="v3-guardian-feature" id="guardian">
         <div className="v3-tile-icon"><ShieldCheck aria-hidden/></div><h2>Guardian للرقابة المحاسبية</h2>
@@ -102,7 +120,7 @@ export default function Landing() {
     <section className="v3-closing v3-wrap" aria-labelledby="v3-closing-title" data-v3-reveal>
       <div className="v3-tile-icon"><Database aria-hidden/></div>
       <div><h2 id="v3-closing-title">ابدأ تجربتك المحاسبية واكتشف الفرق بنفسك</h2>
-        <p>ابدأ بشركة عيّنة أو جهّز دفتر تجريبي لشركتك خطوة بخطوة.</p></div>
+        <p>ابدأ بشركة عيّنة أو جهّز دفترًا لشركة افتراضية. البيانات محفوظة في هذا المتصفح دون مزامنة أو نسخ احتياطي تلقائي.</p></div>
       <a className="v3-btn v3-btn-primary" href="/trial">ابدأ التجربة المجانية <ArrowLeft aria-hidden/></a>
     </section>
     <footer className="v3-footer" id="support"><div className="v3-wrap">

@@ -50,3 +50,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const preview = await serveTrial(process.argv[2] ? resolve(process.argv[2]) : defaultOutput, Number(process.env.PUBLIC_TRIAL_PORT ?? 4174));
   console.log("Money Coder local trial: " + preview.origin);
 }
+
+export async function trialTarget(target, output) {
+  if (!target) return serveTrial(output);
+  const origin = new URL(target).origin;
+  return { origin, close() {} };
+}

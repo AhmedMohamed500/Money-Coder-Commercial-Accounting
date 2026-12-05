@@ -6,10 +6,10 @@ import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { chromium } from "playwright-core";
 import { serveTrial } from "./public-trial-host.mjs";
 
-const url = process.env.V51_PUBLIC_URL;
+const url = process.env.PUBLIC_TRIAL_URL ?? process.env.V51_PUBLIC_URL;
 const server = url ? null : await serveTrial();
 const origin = url ? new URL(url).origin : server.origin;
-const evidence = resolve("test-artifacts/first-client-v51");
+const evidence = resolve(process.env.V51_EVIDENCE ?? "test-artifacts/first-client-v51");
 await mkdir(evidence, { recursive: true });
 const chrome = [process.env.PUBLIC_TRIAL_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path => path && existsSync(path));

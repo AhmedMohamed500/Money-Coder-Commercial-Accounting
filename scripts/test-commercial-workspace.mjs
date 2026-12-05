@@ -3,12 +3,12 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright-core";
-import { defaultOutput, serveTrial } from "./public-trial-host.mjs";
+import { defaultOutput, trialTarget } from "./public-trial-host.mjs";
 
 const evidence = resolve(process.env.COMMERCIAL_TEST_ARTIFACTS ?? "test-artifacts/commercial-v4");
 const executablePath = [process.env.PUBLIC_TRIAL_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path => path && existsSync(path));
-const site = await serveTrial(defaultOutput);
+const site = await trialTarget(process.env.PUBLIC_TRIAL_URL, defaultOutput);
 const requests = [], faults = [];
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const text = (page, name) => page.getByText(name, { exact: true });
@@ -102,7 +102,9 @@ try {
   await button(desktop, "Enable commercial workspace").click();
   await button(desktop, "Parties & statements").click();
   const customer = await addParty(desktop, "customer", "Synthetic Coral Customer");
+  await desktop.screenshot({ path: join(evidence, "desktop-customers.png"), fullPage: true });
   const supplier = await addParty(desktop, "supplier", "Synthetic Cedar Supplier");
+  await desktop.screenshot({ path: join(evidence, "desktop-suppliers.png"), fullPage: true });
 
   await button(desktop, "Tax & controls").click();
   await desktop.getByLabel("Tax rate (%)").fill("10.00");
@@ -117,7 +119,9 @@ try {
   await text(desktop, "Overdue invoice still in draft").waitFor();
   await button(desktop, "Open document").click();
   await post(sale);
-  await post(await draft(desktop, { kind: "purchase", reference: "P-100", date: "2026-01-05", due: "2026-03-01", party: supplier, amount: "88", treatment: "inclusive" }));
+  const purchase = await draft(desktop, { kind: "purchase", reference: "P-100", date: "2026-01-05", due: "2026-03-01", party: supplier, amount: "88", treatment: "inclusive" });
+  await desktop.screenshot({ path: join(evidence, "desktop-purchase-invoice.png"), fullPage: true });
+  await post(purchase);
   for (const scenario of [
     { kind: "receipt", reference: "R-100", date: "2026-01-06", amount: "40", target: "S-100" },
     { kind: "payment", reference: "V-100", date: "2026-01-06", amount: "30", target: "P-100" },

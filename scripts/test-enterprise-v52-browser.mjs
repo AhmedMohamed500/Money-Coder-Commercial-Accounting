@@ -4,11 +4,11 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { chromium } from "playwright-core";
-import { serveTrial } from "./public-trial-host.mjs";
+import { trialTarget } from "./public-trial-host.mjs";
 
-const evidence = resolve("test-artifacts/enterprise-v52");
+const evidence = resolve(process.env.V52_EVIDENCE ?? "test-artifacts/enterprise-v52");
 await mkdir(evidence, { recursive: true });
-const server = await serveTrial();
+const server = await trialTarget(process.env.PUBLIC_TRIAL_URL);
 const origin = server.origin;
 const chrome = [process.env.PUBLIC_TRIAL_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path => path && existsSync(path));
@@ -24,13 +24,14 @@ try {
     page.setDefaultTimeout(12_000);
     page.on("request", request => { if (!request.url().startsWith(origin + "/")) outside.push(request.url()); });
     page.on("pageerror", error => errors.push(error.message));
-    await page.goto(origin + "/trial#inventory");
+    await page.goto(origin + "/");
+    await page.getByRole("link", { name: "جرّب أوامر الشراء والبيع", exact: true }).click();
     await button(page, "ابدأ تجربة سريعة").click();
     return page;
   };
   const desktop = await open(1440, 1000);
   await button(desktop, "English").click();
-  await button(desktop, "Purchase and sales orders").click();
+  await desktop.getByRole("heading", { name: "Purchasing and sales fulfillment", exact: true }).waitFor();
   await button(desktop, "Enable trade orders").click();
   await saved(desktop);
   await desktop.locator("form").filter({ has: desktop.locator("select[name=tradeItem]") }).locator("select[name=party]").selectOption({ index: 1 });
@@ -47,18 +48,20 @@ try {
   await desktop.locator("select[name=tradeOrder]").selectOption(await option.getAttribute("value"));
   await button(desktop, "Confirm trade order").click();
   await saved(desktop);
-  const fillDocument = async (date, reference, quantityLabel) => {
+  const fillDocument = async (date, reference, quantityLabel, screenshot) => {
     await desktop.getByLabel("Trade document date", { exact: true }).fill(date);
     await desktop.getByLabel("Trade document reference", { exact: true }).fill(reference);
     await desktop.getByLabel(quantityLabel, { exact: true }).fill("2");
     await button(desktop, "Save trade draft").click();
     await saved(desktop);
+    if (screenshot) await desktop.screenshot({ path: join(evidence, screenshot), fullPage: true, animations: "disabled" });
     for (const label of ["Submit trade review", "Approve trade document", "Post trade document"]) {
       await button(desktop, label).click();
       await saved(desktop);
     }
   };
-  await fillDocument("2026-01-05", "BROWSER-GRN", "Order line quantity 1");
+  await desktop.screenshot({ path: join(evidence, "desktop-purchase-order.png"), fullPage: true, animations: "disabled" });
+  await fillDocument("2026-01-05", "BROWSER-GRN", "Order line quantity 1", "desktop-goods-receipt.png");
   await desktop.getByText(/Goods received not invoiced 100\.00 EGP/).waitFor();
   await desktop.locator("select[name=tradeStep]").selectOption("match");
   await fillDocument("2026-01-06", "BROWSER-BILL", "Matched quantity BROWSER-GRN 1");
@@ -80,7 +83,8 @@ try {
   await desktop.locator("select[name=tradeOrder]").selectOption(await saleOption.getAttribute("value"));
   await button(desktop, "Confirm trade order").click();
   await saved(desktop);
-  await fillDocument("2026-01-08", "BROWSER-DEL", "Order line quantity 1");
+  await desktop.screenshot({ path: join(evidence, "desktop-sales-order.png"), fullPage: true, animations: "disabled" });
+  await fillDocument("2026-01-08", "BROWSER-DEL", "Order line quantity 1", "desktop-delivery-note.png");
   await desktop.getByText("All ordered quantities fulfilled", { exact: true }).waitFor();
   await desktop.locator("select[name=tradeStep]").selectOption("match");
   await desktop.getByLabel("Revenue recognition evidence", { exact: true }).fill("Accepted by the fictional buyer");
@@ -111,7 +115,7 @@ try {
   await desktop.screenshot({ path: join(evidence, "desktop-excel-count.png"), fullPage: true, animations: "disabled" });
   for (const [width, height, label] of [[390, 844, "mobile"], [820, 1100, "tablet"]]) {
     const page = await open(width, height);
-    await button(page, "أوامر الشراء والبيع").click();
+    await page.getByRole("heading", { name: "الشراء والبيع بالتسليم المنفصل", exact: true }).waitFor();
     await button(page, "تفعيل أوامر التجارة").click();
     await page.getByRole("heading", { name: "طلب شراء أو عرض بيع" }).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

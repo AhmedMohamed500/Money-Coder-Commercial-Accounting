@@ -5,10 +5,10 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { serveTrial } from "./public-trial-host.mjs";
 
-const target = process.env.INVENTORY_PUBLIC_URL;
+const target = process.env.PUBLIC_TRIAL_URL ?? process.env.INVENTORY_PUBLIC_URL;
 const local = target ? null : await serveTrial();
 const origin = target ? new URL(target).origin : local.origin;
-const folder = resolve("test-artifacts/inventory-v5");
+const folder = resolve(process.env.INVENTORY_EVIDENCE ?? "test-artifacts/inventory-v5");
 await mkdir(folder, { recursive: true });
 const chrome = [process.env.PUBLIC_TRIAL_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path => path && existsSync(path));
@@ -57,12 +57,17 @@ try {
   await metric(desktop, "Cost of goods sold", /7200\.00/);
   assert.ok(await checkWidth(desktop));
   await screenshot(desktop, "desktop-weighted-average.png");
+  await screenshot(desktop, "desktop-inventory-dashboard.png");
   await button(desktop, "FIFO example").click();
   await saved(desktop);
   await metric(desktop, "Inventory value", /5600\.00/);
   await metric(desktop, "Cost of goods sold", /6400\.00/);
   await desktop.reload();
   await metric(desktop, "Gross profit", /5600\.00/);
+  await screenshot(desktop, "desktop-fifo.png");
+  await button(desktop, "Items and warehouses").click();
+  await desktop.getByRole("heading", { name: "Product catalog", exact: true }).waitFor();
+  await screenshot(desktop, "desktop-product-catalog.png");
 
   await button(desktop, "Operations and review").click();
   const form = within(desktop).locator("form").filter({ has: desktop.locator("select[name=operation]") });

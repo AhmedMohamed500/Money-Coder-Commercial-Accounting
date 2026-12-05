@@ -39,7 +39,7 @@ const tabs = { summary: ["لوحة المخزون", "Inventory dashboard"], cata
   reports: ["التقارير والرقابة", "Reports and controls"] } as const;
 type Tab = keyof typeof tabs;
 type Access = { draft: boolean; review: boolean; control: boolean; authored: string[]; authoredOrders?: string[] };
-type Props = { state: Trial; t: Translate; busy: boolean; dispatch: CommercialDispatch; professional?: boolean; access?: Access; openJournal(id: string): void; loadExample?(method: InventoryMethod): void };
+type Props = { state: Trial; t: Translate; busy: boolean; dispatch: CommercialDispatch; professional?: boolean; initialTab?: Tab; access?: Access; openJournal(id: string): void; loadExample?(method: InventoryMethod): void };
 type LocalProps = Props & { book: InventoryBook };
 type Row = { id: string; cells: ReactNode[] };
 const qty = (quantity: number) => <bdi>{(quantity / stockScale).toLocaleString("en", { maximumFractionDigits: 3 })}</bdi>;
@@ -62,7 +62,7 @@ function TextField({ name, label, initial, required, limit = 36, direction }: { 
 
 export function InventoryWorkspace(props: Props) {
   const { state, t, busy, dispatch, access, loadExample } = props;
-  const [tab, setTab] = useState<Tab>("summary");
+  const [tab, setTab] = useState<Tab>(props.initialTab ?? "summary");
   const [savedGroup, setSavedGroup] = useState("");
   const book = inventoryBook(state);
   const through = state.financialPeriods.filter(period => period.organizationId === state.companyId).at(-1)?.endsAt ?? asOf(state);
