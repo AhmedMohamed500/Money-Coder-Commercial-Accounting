@@ -95,7 +95,15 @@ try {
         await choice.click();
         assert.equal(await choice.getAttribute("aria-pressed"), "true");
         const image = page.locator("#v6-selected-preview img");
-        assert.ok(await image.evaluate(element => element.decode().then(() => true).catch(() => false)));
+        const pixels = await image.evaluate(async element => {
+          await element.decode();
+          return { width: element.naturalWidth, height: element.naturalHeight,
+            declaredWidth: element.width, asset: new URL(element.currentSrc).pathname };
+        });
+        assert.ok(pixels.width >= pixels.declaredWidth * 1.75, name + " needs a high-density preview");
+        assert.equal(Number(await image.getAttribute("width")), pixels.width);
+        assert.equal(Number(await image.getAttribute("height")), pixels.height);
+        assert.equal(await page.locator("#v6-selected-preview").getByRole("link", { name: "عرض الصورة بالحجم الكامل" }).getAttribute("href"), pixels.asset);
       }
       await snapshotSection(page, "#tour", "showcase.png");
       const costing = page.locator("#impact");
@@ -133,7 +141,7 @@ try {
       await snapshotSection(page, "#questions", "faq.png");
       const links = await page.locator(".v6-landing a").evaluateAll(anchors => [...new Set(anchors.map(link => link.getAttribute("href")))]);
       for (const href of links) {
-        assert.ok(href.startsWith("#") || href.startsWith("/trial"), href);
+        assert.ok(href.startsWith("#") || href.startsWith("/trial") || /^\/connected\/[a-z-]+\.webp$/.test(href), href);
         if (href.startsWith("#")) assert.equal(await page.locator(href).count(), 1, href);
       }
       await page.locator(".v6-hero .v6-primary").click();

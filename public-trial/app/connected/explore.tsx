@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpLeft, ChevronDown, ChevronLeft, ChevronRight, Menu, PlayCircle, Search, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Image from "next/image";
 import { Brand } from "@/components/public-trial/brand";
 import type { InventoryMethod } from "@/application/public-trial/inventory";
@@ -9,6 +9,7 @@ import type { Report } from "@/application/public-trial/reports";
 import { navigation, previews } from "./content";
 import { Money } from "./hero";
 import type { CostingExample, ReportKey } from "./data";
+import { previewAssets, type PreviewName } from "./preview-assets";
 
 const reportNav: readonly [ReportKey, string, string][] = [
   ["income", "قائمة الدخل", "/trial#report-income"], ["position", "المركز المالي", "/trial#report-position"],
@@ -39,26 +40,14 @@ export function LandingHeader() {
   </header>;
 }
 
-export function SectionMotion() {
-  useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches || !("IntersectionObserver" in window)) return;
-    const observer = new IntersectionObserver(records => {
-      for (const record of records) if (record.isIntersecting) {
-        record.target.setAttribute("data-in-view", "true");
-        observer.unobserve(record.target);
-      }
-    }, { threshold: 0.08 });
-    document.querySelectorAll(".v6-reveal").forEach(element => observer.observe(element));
-    return () => observer.disconnect();
-  }, []);
-  return null;
-}
-
-export function ProductPreview({ name, alt, portrait = false }: { name: string; alt: string; portrait?: boolean }) {
+export function ProductPreview({ name, alt, portrait = false }: { name: PreviewName; alt: string; portrait?: boolean }) {
+  const src = "/connected/" + name + ".webp";
   return <figure className={portrait ? "v6-preview v6-preview-portrait" : "v6-preview"} dir="rtl">
-    <div className="v6-preview-bar"><span aria-hidden="true"><i/><i/><i/></span><small>Money Coder · V5.2+</small></div>
-    <Image src={"/connected/" + name + ".webp"} width={portrait ? 390 : 886} height={portrait ? 1150 : 760}
-      alt={alt} sizes={portrait ? "(max-width: 740px) 310px, 340px" : "(max-width: 800px) 94vw, 58vw"} unoptimized/>
+    <figcaption className="v6-preview-bar">
+      <small>Money Coder · V5.2+</small>
+      <a href={src} target="_blank" rel="noreferrer">عرض الصورة بالحجم الكامل</a>
+    </figcaption>
+    <Image src={src} {...previewAssets[name]} alt={alt} unoptimized/>
   </figure>;
 }
 

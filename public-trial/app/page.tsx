@@ -6,8 +6,9 @@ import { ArrowUpLeft, ChartNoAxesCombined, Check, CheckCircle2, ClipboardCheck, 
 import { Brand } from "@/components/public-trial/brand";
 import { buildConnectedWorkflow, buildCostingExample } from "./connected/data";
 import { ConnectedHero, LaptopFrame } from "./connected/hero";
-import { CostingDemo, LandingHeader, ProductPreview, ProductShowcase, ReportCenter, SectionMotion } from "./connected/explore";
+import { CostingDemo, LandingHeader, ProductPreview, ProductShowcase, ReportCenter } from "./connected/explore";
 import { faq, guardianSteps, importSteps, modules, navigation, sectors } from "./connected/content";
+import { previewAssets } from "./connected/preview-assets";
 import "./connected/landing.css";
 
 export const metadata: Metadata = {
@@ -41,7 +42,6 @@ export default function Landing() {
   return <main className="v6-landing" id="top">
     <a className="v6-skip" href="#about">انتقل إلى المحتوى</a>
     <LandingHeader/>
-    <SectionMotion/>
     <ConnectedHero frames={frames}/>
     <nav className="v6-wrap v6-module-strip" aria-label="الوحدات المحاسبية">
       {modules.map(({ icon: Icon, id, title, summary }) => <a href={"#" + id} key={id}>
@@ -49,7 +49,7 @@ export default function Landing() {
       </a>)}
     </nav>
 
-    <section className="v6-section v6-wrap v6-reveal" id="advantages" aria-labelledby="advantages-title">
+    <section className="v6-section v6-wrap" id="advantages" aria-labelledby="advantages-title">
       <div className="v6-audience">
         <div>
           <Heading id="advantages-title" title="مناسب لطبيعة عملك"/>
@@ -68,20 +68,20 @@ export default function Landing() {
       </div>
     </section>
 
-    <section className="v6-section v6-tinted v6-reveal" id="tour" aria-labelledby="tour-title">
+    <section className="v6-section v6-tinted" id="tour" aria-labelledby="tour-title">
       <div className="v6-wrap">
         <Heading id="tour-title" title="لقطات من مساحة العمل" text="اختر الوحدة لعرض شاشة فعلية من التجربة العامة، ثم افتحها بنفسك."/>
         <ProductShowcase/>
       </div>
     </section>
 
-    <section className="v6-section v6-wrap v6-reveal" id="impact" aria-labelledby="impact-title">
+    <section className="v6-section v6-wrap" id="impact" aria-labelledby="impact-title">
       <Heading id="impact-title" title="عملية واحدة.. وتأثيرها في كل حساباتك"
         text="نفس عمليات الشراء والبيع، وطريقتان للتقييم. شاهد كيف تتغير التكلفة والمخزون والقيد والربح."/>
       <CostingDemo examples={examples}/>
     </section>
 
-    <section className="v6-section v6-tinted v6-reveal" id="modules" aria-labelledby="modules-title">
+    <section className="v6-section v6-tinted" id="modules" aria-labelledby="modules-title">
       <div className="v6-wrap">
         <Heading id="modules-title" title="الوحدات الرئيسية بالتفصيل"/>
         <div className="v6-module-details">{modules.slice(0, 4).map((module, index) => {
@@ -100,7 +100,7 @@ export default function Landing() {
       </div>
     </section>
 
-    <section className="v6-section v6-wrap v6-reveal" id="excel" aria-labelledby="excel-title">
+    <section className="v6-section v6-wrap" id="excel" aria-labelledby="excel-title">
       <Heading id="excel-title" title="من Excel إلى نظام محاسبي مترابط"
         text="اربط أعمدتك بقالب واضح، وافحص الصفوف والأرصدة قبل تحضير دفعة سليمة للمراجعة."/>
       <ol className="v6-pipeline" aria-label="مراحل ترحيل Excel">{importSteps.map(([Icon, label]) => <li key={label}>
@@ -118,7 +118,7 @@ export default function Landing() {
       </div>
     </section>
 
-    <section className="v6-section v6-tinted v6-reveal" id="office" aria-labelledby="office-title">
+    <section className="v6-section v6-tinted" id="office" aria-labelledby="office-title">
       <div className="v6-wrap">
         <Heading id="office-title" title="مركز متابعة لمكتب المحاسبة"
           text="راجع دفاتر الشركات حسب التفويض، وتابع ما يحتاج موافقة أو تصحيحًا من الفريق."/>
@@ -139,7 +139,7 @@ export default function Landing() {
       </div>
     </section>
 
-    <section className="v6-section v6-wrap v6-reveal" id="guardian" aria-labelledby="guardian-title">
+    <section className="v6-section v6-wrap" id="guardian" aria-labelledby="guardian-title">
       <Heading id="guardian-title" title="Guardian وFinancial Twin" text="ابدأ من المعاملة وتتبع أثرها إلى التقرير، ثم افحص الدليل واتخذ قرار المراجعة."/>
       <ol className="v6-pipeline" aria-label="ترابط المعاملة والرقابة">{guardianSteps.map(([Icon, label]) => <li key={label}>
         <Icon aria-hidden="true"/><span>{label}</span>
@@ -156,7 +156,7 @@ export default function Landing() {
       </div>
     </section>
 
-    <section className="v6-section v6-tinted v6-reveal" id="reports" aria-labelledby="reports-title">
+    <section className="v6-section v6-tinted" id="reports" aria-labelledby="reports-title">
       <div className="v6-wrap">
         <Heading id="reports-title" title="مركز التقارير المالية"
           text="اعرض تقريرًا واحدًا من نفس سيناريو المخزون، وابحث داخل الصفوف أو افتح التقرير الكامل للتصفية والتصدير."/>
@@ -164,7 +164,7 @@ export default function Landing() {
       </div>
     </section>
 
-    <section className="v6-section v6-wrap v6-reveal" id="sectors" aria-labelledby="sectors-title">
+    <section className="v6-section v6-wrap" id="sectors" aria-labelledby="sectors-title">
       <Heading id="sectors-title" title="مناسب لمختلف القطاعات"/>
       <div className="v6-sectors">{sectors.map(({ icon: Icon, title, text, image, path }) => <article key={title}>
         <Image src={"/landing/orange-sector-" + image + ".webp"} alt="" width={840} height={450} sizes="(max-width: 780px) 48vw, 20vw" unoptimized/>
@@ -172,14 +172,14 @@ export default function Landing() {
       </article>)}</div>
     </section>
 
-    <section className="v6-reliability v6-reveal" aria-labelledby="evidence-title">
+    <section className="v6-reliability" aria-labelledby="evidence-title">
       <div className="v6-wrap">
         <Heading id="evidence-title" title="نتائج التحقق الفني" text="قياسات الإصدار V5.2+ على بيانات افتراضية وبيئة اختبار معزولة."/>
         <ul>{stats.map(([Icon, value, label]) => <li key={label}><Icon aria-hidden="true"/><strong><bdi>{value}</bdi></strong><span>{label}</span></li>)}</ul>
       </div>
     </section>
 
-    <section className="v6-section v6-wrap v6-faq v6-reveal" id="questions" aria-labelledby="faq-title">
+    <section className="v6-section v6-wrap v6-faq" id="questions" aria-labelledby="faq-title">
       <Heading id="faq-title" title="أسئلة قبل بدء التجربة"/>
       <div>{faq.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
     </section>
@@ -190,8 +190,7 @@ export default function Landing() {
           <p>جرّب دورة العمل المحاسبية والتجارية باستخدام بيانات افتراضية جاهزة.</p>
           <a className="v6-btn v6-primary" href="/trial">ابدأ التجربة مجانًا <ArrowUpLeft aria-hidden="true"/></a></div>
         <LaptopFrame className="v6-cta-laptop">
-          <Image src="/connected/dashboard.webp" alt="واجهة لوحة المعلومات في Money Coder" width={886} height={760}
-            sizes="(max-width: 740px) 85vw, 440px" unoptimized/>
+          <Image src="/connected/dashboard.webp" alt="واجهة لوحة المعلومات في Money Coder" {...previewAssets.dashboard} unoptimized/>
         </LaptopFrame>
       </div>
     </section>
