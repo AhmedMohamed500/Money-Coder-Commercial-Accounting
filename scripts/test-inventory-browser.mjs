@@ -35,7 +35,7 @@ try {
   const response = await fetch(origin + "/trial");
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-security-policy") ?? "", /connect-src 'none'/);
-  browser = await chromium.launch({ ...(chrome ? { executablePath: chrome } : {}), headless: true });
+  browser = await chromium.launch({ ...(chrome ? { executablePath: chrome } : {}), headless: true, downloadsPath: folder });
   async function context(width, height) {
     const ctx = await browser.newContext({ viewport: { width, height }, reducedMotion: "reduce", acceptDownloads: true });
     ctx.on("request", request => { requests++; if (!request.url().startsWith(origin + "/")) remote.push(new URL(request.url()).origin); });

@@ -17,7 +17,7 @@ const button = (page, name) => page.getByRole("button", { name, exact: true });
 const saved = page => page.getByText("Saved on this device.", { exact: true }).waitFor();
 let browser;
 try {
-  browser = await chromium.launch({ ...(chrome ? { executablePath: chrome } : {}), headless: true });
+  browser = await chromium.launch({ ...(chrome ? { executablePath: chrome } : {}), headless: true, downloadsPath: evidence });
   const open = async (width, height) => {
     const context = await browser.newContext({ viewport: { width, height } });
     const page = await context.newPage();

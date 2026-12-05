@@ -207,6 +207,7 @@ async function context(options={}) {
   const isolated = await browser.newContext({ viewport: { width: 1440, height: 920 }, acceptDownloads: true, serviceWorkers: "block", ...options });
   isolated.on("page", page => {
     page.setDefaultTimeout(8000);
+    if (process.env.PUBLIC_TRIAL_URL) page.setDefaultNavigationTimeout(30_000);
     page.on("pageerror", error => pageErrors.push(error.message));
     page.on("console", entry => { if (entry.type() === "error" && /content security policy|hydration/i.test(entry.text())) pageErrors.push(entry.text()); });
     page.on("websocket", socket => undesired.push("WebSocket " + socket.url()));
@@ -287,7 +288,7 @@ try {
   await mutation.arrayBuffer();
   results.push("Static routes, security headers and server-route isolation");
 
-  browser = await chromium.launch({ executablePath: browserPath, headless: true });
+  browser = await chromium.launch({ executablePath: browserPath, headless: true, downloadsPath: evidence });
   const scaled=await context({viewport:{width:1481,height:750},deviceScaleFactor:1.25,reducedMotion:"reduce"});
   const scaledPage=await scaled.newPage();
   await scaledPage.goto(origin,{waitUntil:"networkidle"});

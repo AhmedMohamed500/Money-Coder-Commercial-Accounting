@@ -29,7 +29,7 @@ try {
   const response = await fetch(origin + "/trial");
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-security-policy") ?? "", /connect-src 'none'/);
-  browser = await chromium.launch({ ...(chrome ? { executablePath: chrome } : {}), headless: true });
+  browser = await chromium.launch({ ...(chrome ? { executablePath: chrome } : {}), headless: true, downloadsPath: evidence });
   async function pageFor(width, height) {
     const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true });
     const page = await context.newPage();

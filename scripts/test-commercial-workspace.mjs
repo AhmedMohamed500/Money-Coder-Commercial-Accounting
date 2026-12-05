@@ -86,7 +86,7 @@ async function noOverflow(page) {
 
 try {
   await mkdir(evidence, { recursive: true });
-  browser = await chromium.launch({ executablePath, headless: true });
+  browser = await chromium.launch({ executablePath, headless: true, downloadsPath: evidence });
   const desktopContext = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: "reduce" });
   const desktop = await desktopContext.newPage();
   observe(desktop);
