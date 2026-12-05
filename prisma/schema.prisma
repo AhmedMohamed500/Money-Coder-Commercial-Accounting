@@ -138,6 +138,7 @@ model Organization {
   companyEngagements OfficeCompanyEngagement[] @relation("CompanyEngagements")
   invitations        Invitation[]
   auditEvents        AuditEvent[]
+  pilotBook          PilotBook?
 
   @@index([type, deletedAt])
   @@index([createdById])
@@ -311,8 +312,139 @@ model CompanyDocument {
   deletedAt      DateTime?
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   fileAsset      FileAsset    @relation(fields: [fileAssetId], references: [id], onDelete: Cascade)
+  pilotJournals  PilotJournal[]
+  pilotReview    PilotDocumentReview?
 
+  @@unique([organizationId, id])
   @@index([organizationId, category, deletedAt])
+}
+
+enum PilotAccountClass {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum PilotSide {
+  DEBIT
+  CREDIT
+}
+
+enum PilotJournalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  POSTED
+}
+
+enum PilotDocumentStatus {
+  PENDING
+  REVIEWED
+  NEEDS_CHANGES
+}
+
+model PilotBook {
+  organizationId String         @id @db.Uuid
+  currency       String         @db.VarChar(3)
+  openingDate    DateTime?      @db.Date
+  createdAt      DateTime       @default(now())
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  accounts       PilotAccount[]
+  periods        PilotPeriod[]
+  journals       PilotJournal[]
+}
+
+model PilotAccount {
+  id             String            @id @default(uuid()) @db.Uuid
+  organizationId String            @db.Uuid
+  code           String            @db.VarChar(24)
+  name           String            @db.VarChar(120)
+  class          PilotAccountClass
+  normalSide     PilotSide
+  parentId       String?           @db.Uuid
+  active         Boolean           @default(true)
+  postable       Boolean           @default(true)
+  book           PilotBook         @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  parent         PilotAccount?     @relation("PilotAccountTree", fields: [organizationId, parentId], references: [organizationId, id], onDelete: Restrict)
+  children       PilotAccount[]    @relation("PilotAccountTree")
+  lines          PilotJournalLine[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, code])
+  @@index([organizationId, parentId])
+}
+
+model PilotPeriod {
+  id             String         @id @default(uuid()) @db.Uuid
+  organizationId String         @db.Uuid
+  name           String         @db.VarChar(100)
+  startsAt       DateTime       @db.Date
+  endsAt         DateTime       @db.Date
+  closedAt       DateTime?
+  closedById     String?        @db.Uuid
+  book           PilotBook      @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  journals       PilotJournal[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, startsAt])
+}
+
+model PilotJournal {
+  id             String              @id @default(uuid()) @db.Uuid
+  organizationId String              @db.Uuid
+  periodId       String              @db.Uuid
+  documentId     String?             @db.Uuid
+  reversalOfId   String?             @db.Uuid
+  reference      String              @db.VarChar(48)
+  date           DateTime            @db.Date
+  description    String              @db.VarChar(500)
+  status         PilotJournalStatus  @default(DRAFT)
+  version        Int                 @default(1)
+  createdById    String              @db.Uuid
+  reviewedById   String?             @db.Uuid
+  postedById     String?             @db.Uuid
+  createdAt      DateTime            @default(now())
+  postedAt       DateTime?
+  book           PilotBook           @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  period         PilotPeriod         @relation(fields: [organizationId, periodId], references: [organizationId, id], onDelete: Restrict)
+  document       CompanyDocument?    @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+  reversalOf     PilotJournal?       @relation("PilotReversal", fields: [organizationId, reversalOfId], references: [organizationId, id], onDelete: Restrict)
+  reversals      PilotJournal[]      @relation("PilotReversal")
+  lines          PilotJournalLine[]
+
+  @@unique([organizationId, id])
+  @@unique([organizationId, reference])
+  @@index([organizationId, reversalOfId])
+  @@index([organizationId, documentId])
+  @@index([organizationId, status, date])
+}
+
+model PilotJournalLine {
+  organizationId String       @db.Uuid
+  journalId      String       @db.Uuid
+  accountId      String       @db.Uuid
+  position       Int
+  debitMinor     BigInt
+  creditMinor    BigInt
+  journal        PilotJournal @relation(fields: [organizationId, journalId], references: [organizationId, id], onDelete: Restrict)
+  account        PilotAccount @relation(fields: [organizationId, accountId], references: [organizationId, id], onDelete: Restrict)
+
+  @@id([organizationId, journalId, position])
+  @@index([organizationId, accountId])
+}
+
+model PilotDocumentReview {
+  documentId     String              @id @db.Uuid
+  organizationId String              @db.Uuid
+  status         PilotDocumentStatus
+  reviewerId     String              @db.Uuid
+  updatedAt      DateTime            @updatedAt
+  document       CompanyDocument     @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Restrict)
+
+  @@unique([organizationId, documentId])
 }
 
 model OfficeCompanyEngagement {

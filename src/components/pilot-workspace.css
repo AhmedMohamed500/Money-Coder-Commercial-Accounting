@@ -1,0 +1,49 @@
+.pilot{--navy:#102c52;--gold:#a36c13;--line:#dce7f5;display:grid;gap:1rem;color:var(--navy);min-width:0}
+.pilot :is(h1,h2,p,ul){margin:0}
+.pilot h1{font-size:clamp(1.42rem,3vw,2.05rem);font-weight:800;overflow-wrap:anywhere}
+.pilot h2{font-size:clamp(1.02rem,2vw,1.27rem);font-weight:800}
+.pilot p{color:#405778;line-height:1.62}
+.pilot :is(.pilot-card,.pilot-header){padding:clamp(.9rem,2.15vw,1.5rem);background:#fff;border:1px solid var(--line);border-radius:17px;box-shadow:0 6px 20px #182b4310;min-width:0}
+.pilot .pilot-header{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:1rem;background:linear-gradient(135deg,#f6faff,#e9f1fc)}
+.pilot-header p{color:#7f510b;font-weight:750}
+.pilot .pilot-card{display:grid;gap:.9rem}
+.pilot :is(.pilot-actions,.pilot-nav){display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.pilot a{color:#20518d;font-weight:700;text-underline-offset:.18em}
+.pilot a:hover{text-decoration:underline}
+.pilot-nav a,.pilot button,.pilot .pilot-secondary{display:inline-flex;align-items:center;justify-content:center;min-height:2.5rem;padding:.45rem .85rem;border:1px solid #c7d7ed;border-radius:8px;background:#f7faff;color:var(--navy);font-weight:750;cursor:pointer}
+.pilot-nav a[aria-current]{color:#583400;background:#ffefc8;border-color:#e8c37a}
+.pilot button{background:#12335d;color:white;border-color:#12335d}
+.pilot button:hover:not(:disabled){background:#1d4d82}
+.pilot button:disabled{cursor:not-allowed;opacity:.58}
+.pilot :focus-visible{outline:3px solid #b27515;outline-offset:2px}
+.pilot-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,165px),1fr));gap:.65rem;align-items:end}
+.pilot-fields label{display:grid;gap:.28rem;font-weight:700;font-size:.9rem;min-width:0}
+.pilot-fields :is(input,select){width:100%;min-height:2.5rem;min-width:0;padding:.38rem .55rem;border:1px solid #c8d8ee;border-radius:8px;background:white;color:var(--navy)}
+.pilot .pilot-check{display:flex;align-items:center;gap:.45rem}
+.pilot .pilot-check input{width:1rem;min-height:initial}
+.pilot-entry-lines{display:grid;gap:.6rem;margin-block:.75rem}
+.pilot-entry-lines>div{padding:.6rem;background:#f6f9fd;border-radius:10px;border:1px solid var(--line)}
+.pilot-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:.55rem}
+.pilot-metrics>div{display:grid;gap:.2rem;padding:.65rem;background:#f3f7fd;border-radius:9px;font-variant-numeric:tabular-nums;min-width:0}
+.pilot-metrics strong{overflow-wrap:anywhere;text-align:start}
+.pilot .pilot-notice,.pilot .pilot-reconciliation{padding:.5rem .7rem;border-radius:8px;background:#ebf7ef;color:#205637;font-weight:650}
+.pilot [data-error=true].pilot-notice,.pilot [data-error=true].pilot-reconciliation{background:#fff1ef;color:#8d2a1a}
+.pilot-report header,.pilot-list>li{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.55rem}
+.pilot .pilot-list{display:grid;gap:.35rem;list-style:none;padding:0}
+.pilot-list>li{border-block-end:1px solid var(--line);padding:.55rem .2rem;overflow-wrap:anywhere}
+.pilot-documents>li>form{flex:1 1 100%}
+.pilot .pilot-table{overflow:auto;max-width:100%;border:1px solid var(--line);border-radius:9px}
+.pilot table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:.9rem}
+.pilot :is(th,td){padding:.62rem .72rem;text-align:start;border-block-end:1px solid var(--line);vertical-align:top}
+.pilot th{white-space:nowrap;background:#eaf1fc}
+.pilot td[dir=ltr]{white-space:nowrap}
+.pilot td:not([dir=ltr]){min-width:100px;overflow-wrap:anywhere}
+@media print{
+  body:has(.pilot-report) :is(header,nav,aside,form,button,.pilot-actions,.pilot-notice){display:none!important}
+  body:has(.pilot-report) main{padding:0!important;max-width:none!important;margin:0!important}
+  .pilot :is(.pilot-header,.pilot-card:not(.pilot-report)){display:none!important}
+  .pilot .pilot-report{display:block!important;border:0;box-shadow:none;padding:0}
+  .pilot .pilot-report>header{display:block!important}
+  .pilot .pilot-table{overflow:visible}
+  .pilot tr{break-inside:avoid}
+}

@@ -8,6 +8,7 @@ import {
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
+  type S3ClientConfig,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { privateStorageConfiguration } from "@/lib/config";
@@ -112,19 +113,23 @@ function mapStorageFailure(cause: unknown): StorageOperationError {
 class NeonStorageAdapter implements PrivateStorageAdapter {
   readonly provider = "neon";
   private readonly client: S3Client;
+  private readonly uploadSigner: S3Client;
   private readonly bucket: string;
 
   constructor() {
     const config = privateStorageConfiguration();
     if (!config.configured || !config.details) throw new StorageOperationError("misconfigured");
     this.bucket = config.details.bucket;
-    this.client = new S3Client({
+    const clientConfig: S3ClientConfig = {
       region: config.details.region,
       endpoint: config.details.endpoint,
       forcePathStyle: true,
       credentials: { accessKeyId: config.details.accessKeyId, secretAccessKey: config.details.secretAccessKey },
       maxAttempts: 3,
-    });
+    };
+    this.client = new S3Client(clientConfig);
+    // Only the browser has the PUT body. Avoid signing a checksum of an empty body.
+    this.uploadSigner = new S3Client({ ...clientConfig, requestChecksumCalculation: "WHEN_REQUIRED" });
   }
 
   private async run<T>(operation: (signal: AbortSignal) => Promise<T>) {
@@ -150,9 +155,15 @@ class NeonStorageAdapter implements PrivateStorageAdapter {
 
   async createUploadTarget(key: string, contentType: string, metadata: StorageObjectMetadata, expiresIn: number) {
     const command = new PutObjectCommand({ Bucket: this.bucket, Key: key, ContentType: contentType, Metadata: s3Metadata(metadata), IfNoneMatch: "*" });
+    const metadataToSign = metadataHeaders(metadata);
+    const headers = { "content-type": contentType, "if-none-match": "*", ...metadataToSign };
     try {
-      const url = await getSignedUrl(this.client, command, { expiresIn, signableHeaders: new Set(["content-type", "if-none-match"]) });
-      return { url, method: "PUT" as const, headers: { "content-type": contentType, "if-none-match": "*", ...metadataHeaders(metadata) } };
+      const url = await getSignedUrl(this.uploadSigner, command, {
+        expiresIn,
+        signableHeaders: new Set(Object.keys(headers)),
+        unhoistableHeaders: new Set(Object.keys(metadataToSign)),
+      });
+      return { url, method: "PUT" as const, headers };
     } catch (cause) { throw mapStorageFailure(cause); }
   }
 

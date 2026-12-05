@@ -5,6 +5,7 @@ import { authorizeOrganization, getSessionUser } from "@/lib/auth";
 import { assertOrganizationObjectKey, getStorageAdapter, StorageOperationError } from "@/lib/storage";
 import { writeAudit } from "@/lib/audit";
 import { enforceRateLimit } from "@/lib/rate-limit";
+import { pilotEnabled } from "@/lib/pilot-access";
 
 const privateHeaders = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
 const documentIdSchema = z.uuid();
@@ -49,6 +50,9 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ d
   if (limited) return limited;
   const doc = await db.companyDocument.findUnique({ where: { id: documentId }, include: { fileAsset: true } });
   if (!doc || doc.fileAsset.organizationId !== doc.organizationId || !(await authorizeOrganization(user.id, doc.organizationId, "documents:manage"))) return unavailableDocument();
+  if (pilotEnabled() && await db.pilotJournal.count({ where: { organizationId: doc.organizationId, documentId } })) {
+    return NextResponse.json({ error: "المستند مرتبط بقيد محاسبي ويجب الاحتفاظ به." }, { status: 409, headers: privateHeaders });
+  }
   try {
     assertOrganizationObjectKey(doc.fileAsset.storageKey, doc.organizationId, "published");
     if (!doc.deletedAt || !doc.fileAsset.deletedAt) {

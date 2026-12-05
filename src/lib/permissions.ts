@@ -14,6 +14,10 @@ export const PERMISSIONS = [
   "engagements:view",
   "engagements:manage",
   "audit:view",
+  "accounting:view",
+  "accounting:draft",
+  "accounting:review",
+  "accounting:control",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -21,11 +25,11 @@ export type Permission = (typeof PERMISSIONS)[number];
 const ROLE_PERMISSIONS: Record<MembershipRole, Permission[]> = {
   OFFICE_OWNER: [...PERMISSIONS],
   OFFICE_MANAGER: [...PERMISSIONS],
-  OFFICE_ACCOUNTANT: ["organization:view", "organization:edit", "documents:view", "documents:manage", "engagements:view"],
+  OFFICE_ACCOUNTANT: ["organization:view", "organization:edit", "documents:view", "documents:manage", "engagements:view", "accounting:view", "accounting:draft", "accounting:review"],
   COMPANY_OWNER: [...PERMISSIONS],
   COMPANY_MANAGER: [...PERMISSIONS],
-  COMPANY_ACCOUNTANT: ["organization:view", "organization:edit", "settings:view", "settings:manage", "banking:view", "banking:manage", "documents:view", "documents:manage", "members:view", "engagements:view"],
-  REVIEWER: ["organization:view", "documents:view", "audit:view"],
+  COMPANY_ACCOUNTANT: ["organization:view", "organization:edit", "settings:view", "settings:manage", "banking:view", "banking:manage", "documents:view", "documents:manage", "members:view", "engagements:view", "accounting:view", "accounting:draft", "accounting:review"],
+  REVIEWER: ["organization:view", "documents:view", "audit:view", "accounting:view", "accounting:review"],
   VIEWER: ["organization:view", "documents:view"],
 };
 

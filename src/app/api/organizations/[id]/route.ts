@@ -6,8 +6,10 @@ import { writeAudit } from "@/lib/audit";
 import { onboardingMissingFields } from "@/lib/onboarding";
 import { databaseFailureResponse } from "@/lib/api-errors";
 import type { Prisma } from "@prisma/client";
+import { pilotEnabled } from "@/lib/pilot-access";
 
 class IncompleteOnboardingError extends Error {}
+class FrozenBookError extends Error {}
 
 export async function GET(_: Request, { params }: { params: Promise<{ id: string }> }) {
   try { return await getOrganization(params); }
@@ -56,6 +58,11 @@ async function updateOrganization(request: Request, params: Promise<{ id: string
   if (current.type !== "COMMERCIAL_COMPANY" && (accounting || fiscalYear)) return NextResponse.json({ error: "الإعدادات المحاسبية والسنة المالية مخصصة للشركات." }, { status: 400 });
   try {
     await db.$transaction(async tx => {
+      if (accounting && pilotEnabled()) {
+        await tx.$queryRaw`SELECT id FROM "Organization" WHERE id=${id}::uuid FOR UPDATE`;
+        const book = await tx.pilotBook.findUnique({ where: { organizationId: id } });
+        if (book && (book.currency !== accounting.baseCurrency || (book.openingDate?.toISOString().slice(0, 10) ?? null) !== (accounting.openingBalanceDate?.toISOString().slice(0, 10) ?? null))) throw new FrozenBookError();
+      }
       const organizationData: Prisma.OrganizationUpdateInput = {};
       if (base.legalName !== undefined) organizationData.legalName = base.legalName;
       if (base.tradeName !== undefined) organizationData.tradeName = base.tradeName;
@@ -90,6 +97,7 @@ async function updateOrganization(request: Request, params: Promise<{ id: string
       }
     });
   } catch (cause) {
+    if (cause instanceof FrozenBookError) return NextResponse.json({ error: "لا يمكن تغيير العملة أو تاريخ افتتاح دفتر قائم." }, { status: 409 });
     if (cause instanceof IncompleteOnboardingError) return NextResponse.json({ error: cause.message }, { status: 400 });
     if (cause instanceof Error && cause.message.startsWith("السنة المالية")) return NextResponse.json({ error: cause.message }, { status: 400 });
     throw cause;

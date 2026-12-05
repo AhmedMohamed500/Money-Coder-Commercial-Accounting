@@ -33,7 +33,7 @@ function run(script, args, extraEnv = {}) {
 try {
   assert.equal(new URL(postgres.dsn).hostname, "127.0.0.1", "Integration tests require a loopback PostgreSQL fixture");
   run("node_modules/prisma/build/index.js", ["migrate", "deploy"]);
-  run("node_modules/vitest/vitest.mjs", ["run", "tests/database.integration.test.ts", "tests/auth.integration.test.ts", "tests/storage.integration.test.ts"], { RUN_DB_TESTS: "1", RUN_RATE_LIMIT_DB_TEST: "1", RATE_LIMIT_BACKEND: "", PRIVATE_STORAGE_PROVIDER: "test-memory", STORAGE_TEST_MODE: "1", AUTH_SECRET: "isolated-storage-test-secret-at-least-32-characters" });
+  run("node_modules/vitest/vitest.mjs", ["run", "tests/database.integration.test.ts", "tests/auth.integration.test.ts", "tests/storage.integration.test.ts", "tests/pilot-accounting.integration.test.ts"], { RUN_DB_TESTS: "1", RUN_RATE_LIMIT_DB_TEST: "1", RATE_LIMIT_BACKEND: "", PRIVATE_STORAGE_PROVIDER: "test-memory", STORAGE_TEST_MODE: "1", AUTH_SECRET: "isolated-storage-test-secret-at-least-32-characters" });
 } finally {
   await postgres.stop({ force: true });
 }

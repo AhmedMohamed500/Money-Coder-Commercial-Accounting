@@ -10,6 +10,7 @@ import { PrismaClient } from "@prisma/client";
 import { resolvePostgresBinaries } from "local-postgres/core";
 import { start } from "local-postgres/tmp";
 import { chromium } from "playwright-core";
+import { runPilotBrowser } from "./test-pilot-browser.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const working = path.join(root, ".cache");
@@ -18,6 +19,7 @@ const smtpUser = "local-acceptance";
 const smtpPassword = randomBytes(24).toString("base64url");
 const readinessToken = randomBytes(32).toString("base64url");
 const originalPassword = "OnlySynthetic123";
+const pilotTest = process.env.CLIENT_STAGING_TEST_PILOT === "1";
 const newPassword = "RecoveredSynthetic321";
 const next = path.join(root, "node_modules", "next", "dist", "bin", "next");
 const postgres = { version: "17", strategy: "prefer-download", cacheDir: process.env.CLIENT_STAGING_PG_CACHE ?? path.join(working, "local-postgres") };
@@ -84,15 +86,18 @@ function run(tool, args, env) {
   assert.equal(result.status, 0, "Local test command failed");
 }
 
-async function startApp(databaseUrl, smtpPort, appOrigin) {
+async function startApp(databaseUrl, smtpPort, appOrigin, documentFixture) {
   const listener = createServer();
   const port = await listen(listener);
   await close(listener);
   const base = "http://127.0.0.1:" + port;
   const publicOrigin = appOrigin ?? base.replace("http:", "https:");
-  const child = spawn(process.execPath, [next, "start", "--hostname", "127.0.0.1", "--port", String(port)], {
+  const child = spawn(process.execPath, [next, ...(documentFixture ? ["dev", "--webpack"] : ["start"]), "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd: root, windowsHide: true, stdio: "ignore", env: {
-      ...hostEnvironment, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1", DEMO_ONLY_DEPLOYMENT: "0",
+      ...hostEnvironment, NODE_ENV: documentFixture ? "development" : "production", NEXT_TELEMETRY_DISABLED: "1", DEMO_ONLY_DEPLOYMENT: "0",
+      REAL_CLIENT_PILOT: pilotTest ? "1" : "0",
+      ...(documentFixture ? { AUTH_SECRET: randomBytes(32).toString("base64url"),
+        PRIVATE_STORAGE_PROVIDER: "local-dev", PRIVATE_STORAGE_PATH: documentFixture } : {}),
       DATABASE_URL: databaseUrl, APP_URL: publicOrigin, RATE_LIMIT_BACKEND: "postgresql", READINESS_TOKEN: readinessToken,
       SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtpPort), SMTP_USER: smtpUser, SMTP_PASSWORD: smtpPassword,
       EMAIL_FROM: "fixture@" + syntheticDomain,
@@ -100,7 +105,7 @@ async function startApp(databaseUrl, smtpPort, appOrigin) {
   });
   const exited = new Promise(resolve => child.once("exit", resolve));
   const stop = async () => { if (child.exitCode === null) child.kill(); await exited; };
-  const deadline = Date.now() + 30_000;
+  const deadline = Date.now() + (documentFixture ? 90_000 : 30_000);
   while (Date.now() < deadline && child.exitCode === null) {
     const ready = await fetch(base + "/api/health").catch(() => null);
     if (ready?.status === 200) return { base, publicOrigin, stop };
@@ -190,6 +195,7 @@ let source;
 let restore;
 let database;
 let browser;
+let pilotResult;
 try {
   source = await start({ dataDir: path.join(fixture, "source"), host: "127.0.0.1", timeout: 0, prewarm: false, postgres, postgresOptions });
   assert.equal(new URL(source.dsn).hostname, "127.0.0.1");
@@ -204,9 +210,9 @@ try {
 
   const executablePath = [process.env.EDGE_PATH, "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe", "C:/Program Files/Microsoft/Edge/Application/msedge.exe"].filter(Boolean).find(existsSync);
   browser = await chromium.launch({ executablePath, headless: true });
-  const company = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
-  const office = await browser.newPage({ viewport: { width: 390, height: 844 } });
-  const staff = await browser.newPage();
+  const company = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+  const office = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
+  const staff = await (await browser.newContext()).newPage();
   const companyEmail = "company@" + syntheticDomain;
   const officeEmail = "office@" + syntheticDomain;
   const staffEmail = "staff@" + syntheticDomain;
@@ -262,8 +268,18 @@ try {
   await staff.goto(app.base + "/company/" + companyId);
   await staff.getByRole("button", { name: /الحسابات البنكية/ }).click();
   await staff.getByText("عرض الحسابات البنكية يتطلب صلاحية مستقلة.").waitFor();
+  if (pilotTest) {
+    const documentApp = await startApp(source.dsn, smtpPort, app.publicOrigin, path.join(fixture, "private-files"));
+    servers.push(documentApp);
+    pilotResult = await runPilotBrowser({ app, documentApp, company, office, staff, companyId, engagementPath, database,
+      output: path.join(root, "artifacts", "real-client-pilot-v1") });
+  }
   await submit(company, "إلغاء التفويض", engagementPath, "PATCH", 200);
   assert.equal(await staff.evaluate(async resource => (await fetch(resource)).status, query), 403);
+  if (pilotResult) {
+    assert.equal((await staff.request.get(app.base + query + "/accounting")).status(), 404);
+    assert.equal((await staff.request.get(pilotResult.documentUrl)).status(), 404);
+  }
   console.log("PASS: mobile office onboarding, SMTP invitation through login, delegation, bank isolation and revocation");
 
   const recovery = await browser.newPage();
@@ -338,6 +354,10 @@ try {
   assert.equal(await database.organization.count(), 3);
   assert.equal(await database.companyBankAccount.count({ where: { organizationId: companyId } }), 1);
   assert.equal(await database.officeCompanyEngagement.count({ where: { companyOrganizationId: companyId, status: "REVOKED" } }), 1);
+  if (pilotResult) {
+    assert.equal(await database.pilotJournal.count({ where: { id: pilotResult.journalId, organizationId: companyId, status: "POSTED" } }), 1);
+    assert.equal(await database.companyDocument.count({ where: { id: pilotResult.documentId, organizationId: companyId } }), 1);
+  }
   const restoredApp = await startApp(restore.dsn, smtpPort);
   servers.push(restoredApp);
   const restored = await fetch(restoredApp.base + "/api/auth/login", {

@@ -65,10 +65,12 @@ export async function requireUser() {
   return user;
 }
 
-export async function organizationGrants(userId: string, organizationId: string) {
+type GrantReader = Pick<Prisma.TransactionClient, "organizationMembership" | "engagementStaff">;
+
+export async function organizationGrants(userId: string, organizationId: string, client: GrantReader = db) {
   const [membership, assignments] = await Promise.all([
-    directMembership(userId, organizationId),
-    delegatedGrants(userId, organizationId),
+    directMembership(userId, organizationId, client),
+    delegatedGrants(userId, organizationId, client),
   ]);
   return new Set([
     ...(membership ? mergePermissions(membership.role, membership.permissions) : []),
@@ -76,22 +78,22 @@ export async function organizationGrants(userId: string, organizationId: string)
   ]);
 }
 
-function directMembership(userId: string, organizationId: string) {
-  return db.organizationMembership.findFirst({
+function directMembership(userId: string, organizationId: string, client: GrantReader) {
+  return client.organizationMembership.findFirst({
     where: { userId, organizationId, status: "ACTIVE", deletedAt: null, organization: { deletedAt: null } },
   });
 }
 
-export async function authorizeOrganization(userId: string, organizationId: string, permission: Permission) {
-  const membership = await directMembership(userId, organizationId);
+export async function authorizeOrganization(userId: string, organizationId: string, permission: Permission, client: GrantReader = db) {
+  const membership = await directMembership(userId, organizationId, client);
   if (membership && mergePermissions(membership.role, membership.permissions).includes(permission)) return membership;
 
-  const assignments = await delegatedGrants(userId, organizationId);
+  const assignments = await delegatedGrants(userId, organizationId, client);
   return assignments.find(assignment => assignment.permissions.includes(permission))?.membership ?? null;
 }
 
-async function delegatedGrants(userId: string, organizationId: string) {
-  const assignments = await db.engagementStaff.findMany({
+async function delegatedGrants(userId: string, organizationId: string, client: GrantReader) {
+  const assignments = await client.engagementStaff.findMany({
     where: {
       userId,
       engagement: { companyOrganizationId: organizationId, status: "ACTIVE", revokedAt: null, company: { deletedAt: null } },

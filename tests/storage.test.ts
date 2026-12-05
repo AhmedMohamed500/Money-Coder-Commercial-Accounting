@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDocumentUploadTicket, verifyDocumentUploadTicket } from "@/lib/document-upload";
 import { documentUploadsAllowed, normalizeOriginalFilename, readBoundedDocumentBody, validateDeclaredDocument, validateStoredDocument, validateUpload } from "@/lib/document-files";
 import { assertOrganizationObjectKey, getStorageAdapter } from "@/lib/storage";
@@ -105,5 +105,63 @@ describe("short-lived upload authorization", () => {
     const created = createDocumentUploadTicket({ ...input, now:100, ttlSeconds:60 });
     expect(() => verifyDocumentUploadTicket(created.token,{now:160})).toThrow("انتهت");
     expect(verifyDocumentUploadTicket(created.token,{now:160,allowExpired:true}).expired).toBe(true);
+  });
+});
+
+describe("private object storage signing", () => {
+  const organizationId = "11111111-1111-4111-8111-111111111111";
+  const uploadId = "22222222-2222-4222-8222-222222222222";
+  const uploadedById = "33333333-3333-4333-8333-333333333333";
+  const declaredMime = "application/pdf";
+  const bucket = "synthetic-private-bucket";
+  const endpoint = "https://synthetic.neon.tech";
+
+  function storage() {
+    vi.stubEnv("PRIVATE_STORAGE_PROVIDER", "neon");
+    vi.stubEnv("AWS_ENDPOINT_URL_S3", endpoint);
+    vi.stubEnv("AWS_REGION", "us-east-1");
+    vi.stubEnv("PRIVATE_STORAGE_BUCKET", bucket);
+    vi.stubEnv("PRIVATE_STORAGE_ACCESS", "private");
+    vi.stubEnv("AWS_ACCESS_KEY_ID", "synthetic-signing-key");
+    vi.stubEnv("AWS_SECRET_ACCESS_KEY", "synthetic-signing-secret");
+    vi.stubEnv("AWS_REQUEST_CHECKSUM_CALCULATION", "WHEN_SUPPORTED");
+    return getStorageAdapter();
+  }
+
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("signs the conditional browser PUT without a checksum of the unknown request body", async () => {
+    const key = `organizations/${organizationId}/pending/${uploadId}`;
+    const metadata = { organizationId, uploadedById, uploadId, declaredMime, declaredSize: "128" };
+    const target = await storage().createUploadTarget(key, declaredMime, metadata, 120);
+    const url = new URL(target.url);
+
+    expect(url.origin + url.pathname).toBe(`${endpoint}/${bucket}/${key}`);
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("120");
+    expect(target.method).toBe("PUT");
+    expect(target.headers).toEqual({
+      "content-type": declaredMime,
+      "if-none-match": "*",
+      "x-amz-meta-organization-id": organizationId,
+      "x-amz-meta-uploaded-by": uploadedById,
+      "x-amz-meta-upload-id": uploadId,
+      "x-amz-meta-declared-mime": declaredMime,
+      "x-amz-meta-declared-size": "128",
+    });
+    const signingHeaders = url.searchParams.get("X-Amz-SignedHeaders")?.split(";");
+    expect(signingHeaders).toEqual(["host", ...Object.keys(target.headers)].sort());
+    expect([...url.searchParams.keys()].filter(name => /^x-amz-(?:checksum-|sdk-checksum-|meta-)/i.test(name))).toEqual([]);
+  });
+
+  it("signs an expiring download attachment with private no-store caching", async () => {
+    const key = `organizations/${organizationId}/${uploadId}`;
+    const filename = "فاتورة.pdf";
+    const url = new URL(await storage().createDownloadUrl(key, filename, declaredMime, 60) ?? "");
+
+    expect(url.origin + url.pathname).toBe(`${endpoint}/${bucket}/${key}`);
+    expect(url.searchParams.get("X-Amz-Expires")).toBe("60");
+    expect(url.searchParams.get("response-cache-control")).toBe("private, no-store");
+    expect(url.searchParams.get("response-content-type")).toBe(declaredMime);
+    expect(url.searchParams.get("response-content-disposition")).toBe(`attachment; filename*=UTF-8''${encodeURIComponent(filename)}`);
   });
 });

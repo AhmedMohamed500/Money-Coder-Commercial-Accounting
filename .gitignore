@@ -30,6 +30,8 @@ Thumbs.db
 /.public-trial-build-*/
 /.edge-test
 /.cache/local-postgres
+/.cache/client-acceptance-*/
+/artifacts/real-client-pilot-v1/
 
 # generated Prisma client
 /src/generated/prisma
