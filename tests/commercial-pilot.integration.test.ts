@@ -18,7 +18,7 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persistent V4.1 commercial pi
     const company = await db.organization.create({ data: { legalName: "V41 Test Company", type: "COMMERCIAL_COMPANY", createdById: owner.id,
       memberships: { create: { userId: owner.id, role: "COMPANY_OWNER" } } } });
     const office = await db.organization.create({ data: { legalName: "V41 Test Accounting Office", type: "ACCOUNTING_OFFICE", createdById: reviewer.id,
-      memberships: { create: { userId: reviewer.id, role: "OFFICE_ACCOUNTANT" } } }, include: { memberships: true } });
+      memberships: { create: { userId: reviewer.id, role: "OFFICE_MANAGER" } } }, include: { memberships: true } });
     const grants = ["organization:view", "accounting:view", "accounting:review", "documents:view"];
     const assignment = await db.officeCompanyEngagement.create({ data: { companyOrganizationId: company.id, officeOrganizationId: office.id, permissions: grants,
       requestedById: owner.id, status: "ACTIVE", staff: { create: { membershipId: office.memberships[0].id, userId: reviewer.id, permissions: grants } } } });
@@ -112,6 +112,21 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("persistent V4.1 commercial pi
     await advance(loser, "return", reviewer.id);
     await advance(loser, "discard");
     expect((await state()).commercial?.[company.id].documents.some(item => item.id === loser)).toBe(false);
+
+    const tasked = await create({ ...invoice("sale", "TASK-SALE", customer), date: "2026-02-04" });
+    await advance(tasked, "submit");
+    const request = (workflow: NonNullable<Parameters<typeof reviewCommercialOffice>[2]["workflow"]>, note = "Synthetic evidence") =>
+      reviewCommercialOffice(reviewer.id, office.id, { requestId: randomUUID(), companyId: company.id, documentId: tasked, done: false, note, workflow });
+    await request({ action: "assign", version: 0, assigneeId: reviewer.id, dueAt: "2026-02-12", priority: "HIGH", description: "Match the fictional invoice" });
+    await expect(request({ action: "start", version: 0 })).rejects.toMatchObject({ code: "STALE" });
+    await request({ action: "start", version: 1 });
+    await request({ action: "request-correction", version: 2 }, "Synthetic evidence required");
+    await request({ action: "start", version: 3 });
+    await request({ action: "resolve", version: 4 }, "Synthetic correction evidence checked");
+    expect((await readCommercialOffice(reviewer.id, office.id)).clients[0].pending.find(row => row.commercialId === tasked)?.task)
+      .toMatchObject({ status: "RESOLVED", done: true, version: 5, priority: "HIGH", resolution: "Synthetic correction evidence checked" });
+    await advance(tasked, "return", reviewer.id);
+    await advance(tasked, "discard");
 
     await db.officeCompanyEngagement.update({ where: { id: assignment.id }, data: { status: "REVOKED", revokedAt: new Date() } });
     expect((await readCommercialOffice(reviewer.id, office.id)).clients).toEqual([]);

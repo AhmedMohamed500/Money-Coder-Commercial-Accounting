@@ -10,8 +10,9 @@ const root = process.cwd();
 assert.ok(!(await readdir(root)).some(name => name === ".env" || (name.startsWith(".env.") && name !== ".env.example")));
 await mkdir(path.join(root, ".cache"), { recursive: true });
 const fixture = await mkdtemp(path.join(root, ".cache", "commercial-migration-"));
-const inventoryUpgrade = process.argv.includes("--v5");
-const migration = inventoryUpgrade ? "20261205020000_inventory_v5" : "20261205010000_commercial_v41";
+const v51 = process.argv.includes("--v51");
+const inventoryUpgrade = v51 || process.argv.includes("--v5");
+const migration = v51 ? "20261205030000_stock_groups_v51" : inventoryUpgrade ? "20261205020000_inventory_v5" : "20261205010000_commercial_v41";
 const host = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|USERPROFILE|HOME|TEMP|TMP|TMPDIR)$/i.test(name)));
 let postgres, db;
 
@@ -53,6 +54,16 @@ try {
     return tx.pilotJournal.update({ where: { id: journal.id }, data: { status: "POSTED", postedById: author.id, postedAt: new Date() }, include: { lines: { orderBy: { position: "asc" } } } });
   });
   const before = inventoryUpgrade ? await db.pilotCommercialBook.findUniqueOrThrow({ where: { organizationId: existing.organizationId }, include: { parties: true } }) : null;
+  let legacyDocument;
+  if (v51) {
+    const organizationId = existing.organizationId;
+    const office = await db.organization.create({ data: { type: "ACCOUNTING_OFFICE", legalName: "Legacy fixture office", createdById: existing.createdById } });
+    legacyDocument = await db.pilotCommercialDocument.create({ data: { organizationId, id: randomUUID(), journalId: existing.id,
+      kind: "purchase", reference: "LEGACY-DOC", referenceKey: "purchase::legacy-doc", date: existing.date, netMinor: 1234,
+      taxMinor: 0, appliedMinor: 0, taxDetails: {} }, select: { id: true, organizationId: true, netMinor: true } });
+    await db.$executeRaw`INSERT INTO "PilotCommercialReviewTask" ("organizationId", "documentId", "officeId", "done", "updatedAt")
+      VALUES (${organizationId}::uuid, ${legacyDocument.id}::uuid, ${office.id}::uuid, TRUE, now())`;
+  }
   migrate(path.join(root, "prisma", "schema.prisma"), postgres.dsn);
   const retained = await db.pilotJournal.findUniqueOrThrow({ where: { id: existing.id }, include: { lines: { orderBy: { position: "asc" } } } });
   assert.deepEqual(retained, existing);
@@ -62,7 +73,14 @@ try {
     assert.equal(await db.pilotInventoryBook.count(), 0);
     assert.equal(await db.pilotStockEvent.count(), 0);
   }
-  assert.equal(await db.pilotCommercialDocument.count(), 0);
+  assert.equal(await db.pilotCommercialDocument.count(), v51 ? 1 : 0);
+  if (legacyDocument) {
+    const task = await db.pilotCommercialReviewTask.findFirstOrThrow({ where: { documentId: legacyDocument.id } });
+    assert.equal(task.status, "RESOLVED");
+    assert.equal(task.done, true);
+    assert.equal(task.version, 0);
+    console.log("PASS: V5.1 preserved an existing completed office review and its source document");
+  }
   assert.equal(await db.organizationMembership.count({ where: { organizationId: existing.organizationId, role: "COMPANY_OWNER" } }), 1);
   console.log("PASS: " + (inventoryUpgrade ? "V5 adds inventory tables after V4.1 while preserving the existing commercial book, supplier" : "V4.1 applied after the Pilot migrations with an existing organization, membership, chart") + " and the original posted journal for 12.34 EGP");
 } finally {
