@@ -40,7 +40,7 @@ try {
     inputs("src/domain/" + domain + "/types.ts");
   }
   inputs("public-trial/assets", "public");
-  for (const asset of ["orange-enterprise-office-clear", ...["retail", "services", "manufacturing", "contracting", "restaurants", "offices"].map(sector => "orange-sector-" + sector)]) {
+  for (const asset of ["hero-office-v3", "orange-enterprise-office-clear"]) {
     inputs("public/landing/" + asset + ".webp", "public/landing/" + asset + ".webp");
   }
 

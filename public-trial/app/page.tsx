@@ -1,131 +1,209 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import Image from "next/image";
-import { ArrowLeft, BookOpen, Building2, ChartNoAxesCombined, Check, ClipboardCheck, Compass, Database, FileText, Layers3, ListChecks, Play, ShieldCheck, Workflow, Zap } from "lucide-react";
+import { ArrowUpLeft, ChartNoAxesCombined, Check, CheckCircle2, ClipboardCheck, Code2, Coins, Database, GitBranch,
+  Layers, LockKeyhole, UsersRound } from "lucide-react";
 import { Brand } from "@/components/public-trial/brand";
-import { DevicePreview } from "@/components/public-trial/orange-devices";
-import { OrangeNav } from "@/components/public-trial/orange-nav";
-import { ReportShowcase } from "@/components/public-trial/orange-reports";
-import { warning } from "@/components/public-trial/labels";
-import { orangeExample } from "./orange-example";
+import { buildConnectedWorkflow, buildCostingExample } from "./connected/data";
+import { ConnectedHero, LaptopFrame } from "./connected/hero";
+import { CostingDemo, LandingHeader, ProductPreview, ProductShowcase, ReportCenter, SectionMotion } from "./connected/explore";
+import { faq, guardianSteps, importSteps, modules, navigation, sectors } from "./connected/content";
+import "./connected/landing.css";
 
-const features=[
-  [Layers3,"تحكم مالي واضح","نظّم عملياتك اليومية وقيودك وحساباتك في مساحة واحدة."],
-  [ChartNoAxesCombined,"تقارير مالية احترافية","تابع نتيجة النشاط وارجع للحركات التي كوّنت كل رقم."],
-  [Zap,"سهولة ووضوح","تجربة موجّهة لأصحاب الأعمال، وأدوات تفصيلية للمحاسبين."],
-  [ShieldCheck,"تجربة ببيانات محلية","جرّب بأرقام افتراضية تُحفظ في المتصفح على جهازك."],
+export const metadata: Metadata = {
+  title: "Money Coder V5.2+ | من العملية التجارية إلى التقارير المالية",
+  description: "جرّب المشتريات والمبيعات والمخزون والتكاليف والقيود والتقارير المالية ببيانات افتراضية تُحفظ في المتصفح.",
+};
+
+function Heading({ id, title, text }: { id: string; title: string; text?: string }) {
+  return <header className="v6-section-heading"><h2 id={id}>{title}</h2>{text && <p>{text}</p>}</header>;
+}
+
+function TrialLink({ children, href }: { children: ReactNode; href: string }) {
+  return <a className="v6-inline" href={href}>{children}<ArrowUpLeft aria-hidden="true"/></a>;
+}
+
+const audiences = [
+  ["الشركات التجارية", "إدارة البيع والشراء ومتابعة المخزون والتكاليف."],
+  ["الشركات المتوسطة", "تقارير تفصيلية ورقابة مالية تساعد على المراجعة."],
+  ["مكاتب المحاسبة", "تبديل الدفاتر ومتابعة مراجعة القيود لكل شركة."],
 ] as const;
-const workflow=[
-  [Building2,"إعداد الشركة","ابدأ بشركة تجريبية، واضبط دليل الحسابات وأرصدة البداية.","setup"],
-  [ClipboardCheck,"تسجيل العمليات اليومية","اختار نوع العملية وراجع القيد الناتج.","operations"],
-  [ListChecks,"مراجعة واعتماد القيود تجريبيًا","راجع الأطراف والمبالغ والتاريخ قبل الاعتماد.","review"],
-  [ChartNoAxesCombined,"الترحيل وتحديث الحسابات","أكد الترحيل وشاهد الأرصدة وهي تتحدّث.","posting"],
-  [FileText,"إصدار التقارير المالية","افتح الأستاذ وميزان المراجعة والقوائم المالية.","report-income"],
+
+const stats = [
+  [Code2, "189", "اختبارًا عامًا ناجحًا"], [Database, "38", "اختبار PostgreSQL ناجحًا"],
+  [ClipboardCheck, "100", "بند فاتورة في اختبار محلي"], [Layers, "10,000", "سجل منتج في اختبار محلي"],
+  [ChartNoAxesCombined, "100,000", "سطر أستاذ في اختبار محلي"], [LockKeyhole, "0", "وظائف خادم في العرض"],
 ] as const;
-const sectors=[
-  ["retail","الشركات التجارية","سجّل المبيعات والتحصيلات والمشتريات المحاسبية العامة."],
-  ["services","شركات الخدمات","تابع الإيرادات والمصروفات ونتيجة نشاط الخدمة."],
-  ["manufacturing","الشركات الصناعية","جهّز الدفاتر العامة والأصول والمصروفات التشغيلية."],
-  ["contracting","شركات المقاولات","نظّم حسابات الأطراف والمصروفات والالتزامات العامة."],
-  ["restaurants","المطاعم والمقاهي","تابع حركة المبيعات اليومية والمصروفات النقدية."],
-  ["offices","مكاتب المحاسبة","جرّب أكثر من شركة، وراجع القيود والقوائم لكل شركة."],
-] as const;
-const amount=new Intl.NumberFormat("en-EG",{minimumFractionDigits:2,maximumFractionDigits:2});
 
 export default function Landing() {
-  const example=orangeExample();
-  return <main className="v3-landing" id="top">
-    <OrangeNav/>
-    <section className="v3-hero" aria-labelledby="v3-headline">
-      <div className="v3-hero-inner v3-wrap">
-        <div className="v3-hero-copy">
-          <p className="v3-hero-label" lang="en">Money Coder Commercial Accounting</p>
-          <h1 id="v3-headline"><span>حوّل نشاطك المالي اليومي إلى</span><em>تحكم مالي واضح وشامل</em></h1>
-          <p>منصة محاسبية تساعدك على تنظيم معاملاتك اليومية وإدارة حساباتك وفهم نتائج أعمالك من خلال تقارير مالية تفاعلية وتجربة استخدام واضحة.</p>
-          <div className="v3-hero-actions">
-            <a className="v3-btn v3-btn-primary" href="/trial">ابدأ مجانًا الآن <ArrowLeft aria-hidden/></a>
-            <a className="v3-btn v3-btn-outline" href="/trial#inventory">جرّب المخزون والتكاليف</a>
-            <a className="v3-btn v3-btn-outline" href="#how"><Play aria-hidden/> شاهد كيف يعمل النظام</a>
-          </div>
-          <ul className="v3-hero-values"><li><Check aria-hidden/> تجربة مجانية بدون بطاقة</li><li><Check aria-hidden/> إعداد موجّه خطوة بخطوة</li><li><Check aria-hidden/> تقارير من القيود المرحّلة</li></ul>
+  const frames = buildConnectedWorkflow();
+  const examples = { average: buildCostingExample("average"), fifo: buildCostingExample("fifo") };
+  return <main className="v6-landing" id="top">
+    <a className="v6-skip" href="#about">انتقل إلى المحتوى</a>
+    <LandingHeader/>
+    <SectionMotion/>
+    <ConnectedHero frames={frames}/>
+    <nav className="v6-wrap v6-module-strip" aria-label="الوحدات المحاسبية">
+      {modules.map(({ icon: Icon, id, title, summary }) => <a href={"#" + id} key={id}>
+        <Icon aria-hidden="true"/><strong>{title}</strong><span>{summary}</span>
+      </a>)}
+    </nav>
+
+    <section className="v6-section v6-wrap v6-reveal" id="advantages" aria-labelledby="advantages-title">
+      <div className="v6-audience">
+        <div>
+          <Heading id="advantages-title" title="مناسب لطبيعة عملك"/>
+          <div className="v6-audience-cards">{audiences.map(([title, text], index) => {
+            const Icon = [Coins, ChartNoAxesCombined, UsersRound][index];
+            return <article key={title}><Icon aria-hidden="true"/><h3>{title}</h3><p>{text}</p></article>;
+          })}</div>
         </div>
-        <DevicePreview metrics={example.metrics} monthly={example.monthly}/>
+        <article className="v6-why">
+          <span className="v6-mark"><ChartNoAxesCombined aria-hidden="true"/></span>
+          <h2>لماذا Money Coder؟</h2>
+          <ul className="v6-checklist">{["دورة عمل تجارية ومحاسبية مترابطة", "تقرير يرجع إلى القيد والمستند", "رقابة محاسبية قبل الترحيل", "وضع مبسط وآخر احترافي"].map(line =>
+            <li key={line}><Check aria-hidden="true"/>{line}</li>)}</ul>
+          <TrialLink href="/trial#professional">افتح الوضع الاحترافي</TrialLink>
+        </article>
       </div>
     </section>
-    <section id="features" className="v3-feature-strip v3-wrap" aria-label="مزايا Money Coder">
-      {features.map(([Icon,title,copy],index)=><article key={title} style={{"--v3-order":index} as React.CSSProperties}>
-        <div className="v3-tile-icon"><Icon aria-hidden/></div><div><h2>{title}</h2><p>{copy}</p></div>
-      </article>)}
+
+    <section className="v6-section v6-tinted v6-reveal" id="tour" aria-labelledby="tour-title">
+      <div className="v6-wrap">
+        <Heading id="tour-title" title="لقطات من مساحة العمل" text="اختر الوحدة لعرض شاشة فعلية من التجربة العامة، ثم افتحها بنفسك."/>
+        <ProductShowcase/>
+      </div>
     </section>
-    <section id="how" className="v3-workflow v3-wrap" aria-labelledby="v3-flow-title" data-v3-reveal>
-      <header className="v3-section-title"><h2 id="v3-flow-title">كيف يعمل <em>Money Coder</em>؟</h2><p>مسار محاسبي واضح، من تسجيل العمليات اليومية حتى التقارير المالية.</p></header>
-      <ol>{workflow.map(([Icon,title,copy,target],index)=><li key={target}>
-        <a href={"/trial#"+target}><div><Icon aria-hidden/><span>{index+1}</span></div><h3>{title}</h3><p>{copy}</p></a>
+
+    <section className="v6-section v6-wrap v6-reveal" id="impact" aria-labelledby="impact-title">
+      <Heading id="impact-title" title="عملية واحدة.. وتأثيرها في كل حساباتك"
+        text="نفس عمليات الشراء والبيع، وطريقتان للتقييم. شاهد كيف تتغير التكلفة والمخزون والقيد والربح."/>
+      <CostingDemo examples={examples}/>
+    </section>
+
+    <section className="v6-section v6-tinted v6-reveal" id="modules" aria-labelledby="modules-title">
+      <div className="v6-wrap">
+        <Heading id="modules-title" title="الوحدات الرئيسية بالتفصيل"/>
+        <div className="v6-module-details">{modules.slice(0, 4).map((module, index) => {
+          if (!("points" in module)) return null;
+          const Icon = module.icon;
+          return <article key={module.id} id={module.id} className={"v6-split v6-feature" + (index % 2 ? " v6-flip" : "")}>
+            <div className="v6-feature-copy">
+              <span className="v6-mark"><Icon aria-hidden="true"/></span>
+              <h3>{module.title}</h3><p>{module.description}</p>
+              <ul className="v6-checklist">{module.points.map(point => <li key={point}><CheckCircle2 aria-hidden="true"/>{point}</li>)}</ul>
+              <TrialLink href={module.route}>{module.id === "purchasing" ? "جرّب أوامر الشراء والبيع" : "جرّب " + module.title}</TrialLink>
+            </div>
+            <ProductPreview name={module.image} alt={"لقطة فعلية من " + module.title + " ببيانات افتراضية"}/>
+          </article>;
+        })}</div>
+      </div>
+    </section>
+
+    <section className="v6-section v6-wrap v6-reveal" id="excel" aria-labelledby="excel-title">
+      <Heading id="excel-title" title="من Excel إلى نظام محاسبي مترابط"
+        text="اربط أعمدتك بقالب واضح، وافحص الصفوف والأرصدة قبل تحضير دفعة سليمة للمراجعة."/>
+      <ol className="v6-pipeline" aria-label="مراحل ترحيل Excel">{importSteps.map(([Icon, label]) => <li key={label}>
+        <Icon aria-hidden="true"/><span>{label}</span>
       </li>)}</ol>
-    </section>
-    <ReportShowcase reports={example.reports}/>
-    <section id="experience" className="v3-experience v3-wrap" aria-labelledby="v3-experience-title" data-v3-reveal>
-      <header className="v3-section-title"><h2 id="v3-experience-title">اختار طريقة العمل اللي تناسبك</h2><p>الوضعين بيشتغلوا على نفس الدفاتر والحسابات.</p></header>
-      <div className="v3-mode-cards">
-        <article><div className="v3-tile-icon"><Compass aria-hidden/></div><h3>الوضع المبسط</h3><p>لأصحاب الأعمال والمبتدئين</p>
-          <ul><li><Check aria-hidden/> خطوات واضحة من إعداد الشركة لتسجيل العمليات.</li>
-            <li><Check aria-hidden/> اقتراح القيد والحسابات وشرح كل اختيار.</li><li><Check aria-hidden/> معاينة الأثر المحاسبي قبل الترحيل.</li></ul>
-          <a className="v3-btn v3-btn-primary" href="/trial#guided">ابدأ بالوضع المبسط <ArrowLeft aria-hidden/></a>
-        </article>
-        <article><div className="v3-tile-icon"><BookOpen aria-hidden/></div><h3>الوضع الاحترافي</h3><p>للمحاسبين ومراجعي الدفاتر</p>
-          <ul><li><Check aria-hidden/> دليل حسابات وقيود متعددة السطور.</li>
-            <li><Check aria-hidden/> إدارة الفترات ومراجعة وترحيل القيود.</li><li><Check aria-hidden/> تقارير مالية مفصّلة وتتبّع مصدر الحركات.</li></ul>
-          <a className="v3-btn v3-btn-outline" href="/trial#professional">افتح الوضع الاحترافي <ArrowLeft aria-hidden/></a>
-        </article>
+      <div className="v6-split v6-feature">
+        <div className="v6-feature-copy">
+          <h3>تحقق من البيانات قبل حفظها</h3>
+          <ul className="v6-checklist">{["دليل الحسابات والعملاء والموردون", "المنتجات والمستودعات والمخزون الافتتاحي",
+            "أرصدة افتتاحية وقيود تاريخية مؤهلة", "كشف التكرار وتحديد الصفوف التي تحتاج تصحيحًا"].map(line => <li key={line}><Check aria-hidden="true"/>{line}</li>)}</ul>
+          <p className="v6-note"><LockKeyhole aria-hidden="true"/>تُقرأ الملفات الافتراضية داخل المتصفح وتبقى بيانات التجربة على هذا الجهاز.</p>
+          <TrialLink href="/trial#bridge">افتح قوالب Excel في التجربة</TrialLink>
+        </div>
+        <ProductPreview name="excel" alt="لقطة فعلية من مطابقة الأعمدة والتحقق داخل Excel Bridge"/>
       </div>
     </section>
-    <section className="v3-experience v3-wrap" aria-labelledby="v3-commerce-title">
-      <header className="v3-section-title"><h2 id="v3-commerce-title">من أوامر التجارة إلى <em>الأستاذ العام</em></h2>
-        <p>اتبع حركة الأصناف والأرصدة بين المستندات والتقارير في شركة افتراضية.</p></header>
-      <div className="v3-mode-cards">
-        <article><div className="v3-tile-icon"><ClipboardCheck aria-hidden/></div><h3>الشراء والبيع</h3>
-          <p>ابدأ بطلب شراء أو عرض بيع، وسجّل الاستلام أو التسليم الجزئي. راجع مطابقة الفاتورة وأثرها قبل الترحيل.</p>
-          <a className="v3-inline-link" href="/trial#trade">جرّب أوامر الشراء والبيع <ArrowLeft aria-hidden/></a></article>
-        <article><div className="v3-tile-icon"><Layers3 aria-hidden/></div><h3>المخزون والتكاليف</h3>
-          <p>تابع الأصناف والمستودعات والجرد. قارن المتوسط المرجّح وFIFO وراجع تسوية المخزون مع الأستاذ.</p>
-          <a className="v3-inline-link" href="/trial#inventory">افتح تجربة المخزون <ArrowLeft aria-hidden/></a></article>
-        <article><div className="v3-tile-icon"><FileText aria-hidden/></div><h3>ترحيل Excel</h3>
-          <p>نزّل قالبًا، وطابق الأعمدة، وتحقّق من الصفوف والأرصدة الافتتاحية. تُقرأ ملفات XLSX وCSV التدريبية داخل المتصفح.</p>
-          <a className="v3-inline-link" href="/trial#bridge">افتح Excel Bridge <ArrowLeft aria-hidden/></a></article>
-        <article><div className="v3-tile-icon"><Building2 aria-hidden/></div><h3>مراجعة دفاتر الشركات</h3>
-          <p>تنقّل بين دفاتر افتراضية وجرّب مراجعة القيود والاعتماد. الصلاحيات هنا محاكاة تدريبية داخل المتصفح.</p>
-          <a className="v3-inline-link" href="/trial#review">افتح قائمة مراجعة القيود <ArrowLeft aria-hidden/></a></article>
+
+    <section className="v6-section v6-tinted v6-reveal" id="office" aria-labelledby="office-title">
+      <div className="v6-wrap">
+        <Heading id="office-title" title="مركز متابعة لمكتب المحاسبة"
+          text="راجع دفاتر الشركات حسب التفويض، وتابع ما يحتاج موافقة أو تصحيحًا من الفريق."/>
+        <div className="v6-split v6-office">
+          <div className="v6-feature-copy">
+            <span className="v6-kicker">Pilot مختبَر محليًا · بيانات افتراضية</span>
+            <div className="v6-office-map" aria-label="ثلاث شركات افتراضية مرتبطة بمكتب واحد">
+              <strong><UsersRound aria-hidden="true"/>مكتب المحاسبة</strong>
+              <div>{["شركة النور", "شركة المدار", "شركة الساحل"].map(company => <span key={company}>{company}</span>)}</div>
+            </div>
+            <ul className="v6-checklist">{["مراجعة وتعيينات خاصة بكل شركة", "مهام مراجعة وطلبات تصحيح", "تسوية المخزون ومتابعة ملاحظات Guardian"].map(line =>
+              <li key={line}><Check aria-hidden="true"/>{line}</li>)}</ul>
+            <p>تتطلب تعيينات الموظفين وتفويض الوصول نسخة Pilot. في العرض العام تقدر تبدّل بين دفاتر خيالية وتراجع القيود.</p>
+            <TrialLink href="/trial#review">جرّب قائمة مراجعة القيود</TrialLink>
+          </div>
+          <ProductPreview name="pilot-office" alt="لقطة فعلية من مركز مكتب المحاسبة في Pilot ببيانات اختبار محلية" portrait/>
+        </div>
       </div>
     </section>
-    <section className="v3-controls v3-wrap" aria-label="الرقابة وترابط البيانات" data-v3-reveal>
-      <article className="v3-guardian-feature" id="guardian">
-        <div className="v3-tile-icon"><ShieldCheck aria-hidden/></div><h2>Guardian للرقابة المحاسبية</h2>
-        <p>فحوص محلية للحسابات والفترات وتوازن القيد. المراجعة داخل التجربة محاكاة لسير العمل.</p>
-        <div className="v3-check-example"><span>مثال من القواعد الفعلية</span><strong>{example.finding.reference} · {example.finding.description}</strong>
-          <p>القيد غير متوازن. الفرق <bdi>{amount.format(Math.abs(example.finding.difference)/100)} EGP</bdi>.</p>
-          <p>الإجراء المقترح: راجع المبالغ في الطرفين قبل إعادة إرسال القيد للمراجعة.</p></div>
-        <a className="v3-inline-link" href="/trial#guardian">افتح Guardian <ArrowLeft aria-hidden/></a>
-      </article>
-      <article className="v3-twin-feature" id="twin">
-        <div className="v3-tile-icon"><Workflow aria-hidden/></div><h2>Financial Twin</h2>
-        <p>شوف إزاي القيد الواحد ينعكس على الحسابات والتقارير من نفس الدفتر المحلي.</p>
-        <ol><li><ClipboardCheck aria-hidden/><div><strong>عملية بيع خدمات</strong><small>SALE-1 · <bdi>{amount.format(example.saleAmount/100)} EGP</bdi></small></div></li>
-          <li><Layers3 aria-hidden/><div><strong>الحسابات المرتبطة</strong><small>{example.accounts.cash} · {example.accounts.income}</small></div></li>
-          <li><ChartNoAxesCombined aria-hidden/><div><strong>إجمالي الإيرادات في قائمة الدخل</strong><small dir="ltr">{amount.format(example.metrics[0][1]/100)} EGP</small></div></li></ol>
-        <a className="v3-inline-link" href="/trial#report-journal">تتبّع القيود في اليومية <ArrowLeft aria-hidden/></a>
-      </article>
+
+    <section className="v6-section v6-wrap v6-reveal" id="guardian" aria-labelledby="guardian-title">
+      <Heading id="guardian-title" title="Guardian وFinancial Twin" text="ابدأ من المعاملة وتتبع أثرها إلى التقرير، ثم افحص الدليل واتخذ قرار المراجعة."/>
+      <ol className="v6-pipeline" aria-label="ترابط المعاملة والرقابة">{guardianSteps.map(([Icon, label]) => <li key={label}>
+        <Icon aria-hidden="true"/><span>{label}</span>
+      </li>)}</ol>
+      <div className="v6-split v6-feature">
+        <div className="v6-feature-copy">
+          <h3>من الملاحظة إلى الدليل</h3>
+          <ul className="v6-checklist">{["توازن القيود وكشف التكرار", "مطابقة المخزون مع الأستاذ وفروق المقاصة", "استلامات وتسليمات غير مفوترة", "دليل الملاحظة وإجراء مراجعة مقترح"].map(line =>
+            <li key={line}><Check aria-hidden="true"/>{line}</li>)}</ul>
+          <p>القواعد المحاسبية تفحص الدفتر. وكلاء الذكاء الاصطناعي محاكاة في العرض المستقل، والاعتماد والتصحيح قرار بشري.</p>
+          <TrialLink href="/trial#guardian">افتح ضوابط Guardian</TrialLink>
+        </div>
+        <ProductPreview name="guardian" alt="ملاحظة Guardian حقيقية من دفتر العرض الافتراضي"/>
+      </div>
     </section>
-    <section id="solutions" className="v3-sectors v3-wrap" aria-labelledby="v3-sectors-title" data-v3-reveal>
-      <header className="v3-section-title"><h2 id="v3-sectors-title">تجربة تناسب طبيعة نشاطك</h2><p>قوالب محاسبية عامة تتكيّف مع النشاط اللي تختاره عند إعداد الشركة.</p></header>
-      <div>{sectors.map(([key,title,copy])=><article key={key}><Image src={"/landing/orange-sector-"+key+".webp"} alt="" width={840} height={450} unoptimized/><div><h3>{title}</h3><p>{copy}</p></div></article>)}</div>
+
+    <section className="v6-section v6-tinted v6-reveal" id="reports" aria-labelledby="reports-title">
+      <div className="v6-wrap">
+        <Heading id="reports-title" title="مركز التقارير المالية"
+          text="اعرض تقريرًا واحدًا من نفس سيناريو المخزون، وابحث داخل الصفوف أو افتح التقرير الكامل للتصفية والتصدير."/>
+        <ReportCenter examples={examples}/>
+      </div>
     </section>
-    <section className="v3-closing v3-wrap" aria-labelledby="v3-closing-title" data-v3-reveal>
-      <div className="v3-tile-icon"><Database aria-hidden/></div>
-      <div><h2 id="v3-closing-title">ابدأ تجربتك المحاسبية واكتشف الفرق بنفسك</h2>
-        <p>ابدأ بشركة عيّنة أو جهّز دفترًا لشركة افتراضية. البيانات محفوظة في هذا المتصفح دون مزامنة أو نسخ احتياطي تلقائي.</p></div>
-      <a className="v3-btn v3-btn-primary" href="/trial">ابدأ التجربة المجانية <ArrowLeft aria-hidden/></a>
+
+    <section className="v6-section v6-wrap v6-reveal" id="sectors" aria-labelledby="sectors-title">
+      <Heading id="sectors-title" title="مناسب لمختلف القطاعات"/>
+      <div className="v6-sectors">{sectors.map(({ icon: Icon, title, text, image, path }) => <article key={title}>
+        <Image src={"/landing/orange-sector-" + image + ".webp"} alt="" width={840} height={450} sizes="(max-width: 780px) 48vw, 20vw" unoptimized/>
+        <div><Icon aria-hidden="true"/><h3>{title}</h3><p>{text}</p><TrialLink href={path}>استكشف المسار</TrialLink></div>
+      </article>)}</div>
     </section>
-    <footer className="v3-footer" id="support"><div className="v3-wrap">
-      <div><Brand subtitle="Commercial Accounting"/><p>{warning}</p></div>
-      <nav aria-label="روابط الدعم"><a href="#how">كيف يعمل النظام</a><a href="#reports">التقارير</a><a href="/trial#setup">دليل بدء التجربة</a><a href="/trial">مساحة العمل</a></nav>
-    </div></footer>
+
+    <section className="v6-reliability v6-reveal" aria-labelledby="evidence-title">
+      <div className="v6-wrap">
+        <Heading id="evidence-title" title="نتائج التحقق الفني" text="قياسات الإصدار V5.2+ على بيانات افتراضية وبيئة اختبار معزولة."/>
+        <ul>{stats.map(([Icon, value, label]) => <li key={label}><Icon aria-hidden="true"/><strong><bdi>{value}</bdi></strong><span>{label}</span></li>)}</ul>
+      </div>
+    </section>
+
+    <section className="v6-section v6-wrap v6-faq v6-reveal" id="questions" aria-labelledby="faq-title">
+      <Heading id="faq-title" title="أسئلة قبل بدء التجربة"/>
+      <div>{faq.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
+    </section>
+
+    <section className="v6-cta" aria-labelledby="cta-title">
+      <div className="v6-wrap v6-cta-content">
+        <div><h2 id="cta-title">اكتشف <bdi>Money Coder</bdi> الآن</h2>
+          <p>جرّب دورة العمل المحاسبية والتجارية باستخدام بيانات افتراضية جاهزة.</p>
+          <a className="v6-btn v6-primary" href="/trial">ابدأ التجربة مجانًا <ArrowUpLeft aria-hidden="true"/></a></div>
+        <LaptopFrame className="v6-cta-laptop">
+          <Image src="/connected/dashboard.webp" alt="واجهة لوحة المعلومات في Money Coder" width={886} height={760}
+            sizes="(max-width: 740px) 85vw, 440px" unoptimized/>
+        </LaptopFrame>
+      </div>
+    </section>
+
+    <footer className="v6-footer">
+      <div className="v6-wrap">
+        <div><a href="#top" className="v6-brand-link"><Brand subtitle="Commercial Accounting"/></a>
+          <p>تجربة عامة للبيانات الافتراضية فقط. البيانات تبقى محليًا في متصفحك.</p></div>
+        <nav aria-label="تنقل آخر الصفحة">{navigation.slice(1).map(([label, href]) => <a href={href} key={href}>{label}</a>)}
+          <a href="#questions">الأسئلة الشائعة</a></nav>
+        <a className="v6-inline" href="/trial"><GitBranch aria-hidden="true"/>مساحة العمل التجريبية</a>
+      </div>
+    </footer>
   </main>;
 }

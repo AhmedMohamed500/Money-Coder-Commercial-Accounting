@@ -37,7 +37,7 @@ async function nav(page, name) {
 }
 async function snap(page,name) { await page.screenshot({path:join(views,name+".png"),fullPage:true,animations:"disabled"}); }
 async function loadLandingImages(page){
-  const images=page.locator(".v3-sectors img");
+  const images=page.locator(".v6-sectors img");
   for(const image of await images.all()){
     await image.scrollIntoViewIfNeeded();
     assert.equal(await image.evaluate(element=>element.decode().then(()=>element.naturalWidth>=840).catch(()=>false)),true);
@@ -47,7 +47,7 @@ async function loadLandingImages(page){
 async function checkHeroClarity(page) {
   await page.evaluate(()=>document.fonts.ready.then(()=>true));
   const measured=await page.evaluate(()=>{
-    const headline=document.querySelector(".v3-hero-copy h1");
+    const headline=document.querySelector(".v6-hero-copy h1");
     const [first,second]=headline.children;
     const inkBounds=(element)=>{
       const range=document.createRange();
@@ -66,7 +66,7 @@ async function checkHeroClarity(page) {
       headlineGap:Math.round((inkBounds(second).top-inkBounds(first).bottom)*10)/10,
       lineHeights:[first.getBoundingClientRect().height,second.getBoundingClientRect().height],
       typography:getComputedStyle(headline).letterSpacing,
-      rasterLayers:[".v3-laptop-screen",".v3-phone-screen"].filter(hasRasterLayer),
+      rasterLayers:[".v6-hero .v6-laptop-screen"].filter(hasRasterLayer),
     };
   });
   assert.ok(measured.headlineGap>=8,"Arabic headline rows need visual breathing room: "+JSON.stringify(measured));
@@ -311,14 +311,14 @@ try {
   results.push("RTL onboarding cards and opening journal geometry at 1310px / 125% and 390px; native arrow-key selection");
   const first = await context();
   const page = await first.newPage();
-  const cta = page.getByRole("link", { name: "ابدأ مجانًا الآن", exact:true });
+  const cta = page.getByRole("link", { name: "جرّب الآن مجانًا", exact:true });
   await page.goto(origin);
   await cta.waitFor();
   await loadLandingImages(page);
   for (const width of widths) {
     await fit(page, width);
     if(width===390){
-      const table=page.locator(".v3-report-table");
+      const table=page.locator("#v6-report-result").getByRole("table",{name:"قائمة الدخل",exact:true});
       assert.equal(await table.evaluate(element=>element.scrollWidth<=element.clientWidth),true,
         "The mobile two-column report must show the full amounts");
     }
@@ -327,12 +327,12 @@ try {
     }
   }
   await page.setViewportSize({ width: 1440, height: 920 });
-  await visible(page.locator("#v3-report-panel").getByText("566,200.00",{exact:true}));
-  const selector=page.getByRole("group",{name:"اختر تقريرًا للمعاينة"});
-  for(const name of ["المركز المالي","ميزان المراجعة","دفتر الأستاذ العام","القيود اليومية","لوحة المؤشرات","قائمة الدخل"]){
+  await visible(page.locator("#v6-report-result").getByText("4,800",{exact:true}));
+  const selector=page.getByRole("group",{name:"اختر التقرير المالي"});
+  for(const name of ["المركز المالي","ميزان المراجعة","دفتر الأستاذ","دفتر اليومية","المؤشرات المالية","قائمة الدخل"]){
     const choice=selector.getByRole("button",{name:new RegExp("^"+name)});
     await choice.click();
-    await visible(page.locator("#v3-report-panel").getByRole("heading",{name,exact:true}));
+    await visible(page.locator("#v6-report-result").getByRole("table",{name,exact:true}));
     assert.equal(await choice.getAttribute("aria-pressed"),"true");
   }
   await snap(page,"01b-landing-reports");
