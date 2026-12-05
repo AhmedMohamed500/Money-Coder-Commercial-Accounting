@@ -2,6 +2,7 @@ import { assertOpenPeriod, isLedgerEntry } from "@/application/accounting/rules"
 import { activeCompany, normal, parseAmount, saveAccount, TrialError, type Trial } from "./ledger";
 import type { AccountClass } from "@/domain/accounting/types";
 import type { TaxTreatment } from "./commercial-types";
+import type { GroupPlan } from "./inventory-group";
 
 export const inventoryMethods = ["average", "fifo"] as const;
 export const inventoryKinds = ["purchase", "sale", "sales-credit", "purchase-return", "opening", "transfer", "count", "damage", "write-off"] as const;
@@ -21,6 +22,8 @@ export type InventoryItem = Omit<ItemInput, "factor" | "purchasePrice" | "salesP
   id: string; factor: number; purchaseMinor: number; salesMinor: number; minimum: number; reorder: number; active: boolean;
 };
 export type Warehouse = { id: string; code: string; name: string; location: string; active: boolean };
+export const stockGrants = ["view", "cost", "create", "receive", "issue", "count", "transfer", "review"] as const;
+export type TrialStockGrant = typeof stockGrants[number];
 export type StockInput = {
   kind: InventoryKind; itemId: string; warehouseId: string; quantity: string; alternate?: boolean;
   destinationId?: string; originalId?: string; unitPrice?: string; discount?: string; acquisition?: string;
@@ -35,14 +38,16 @@ export type StockPlan = {
   input: StockInput; date: string; reference: string; movements: Movement[];
   effects: StockLine[]; cost: number; net: number; tax: number; revenue: number; sourceCost?: number;
 };
-export type StockEvent = StockPlan & { id: string; postedAt: string; journalId?: string; originalId?: string };
-export type QuantityOrder = { id: string; plan: StockPlan; status: "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "POSTED"; version: number };
+export type StockEvent = StockPlan & { id: string; postedAt: string; journalId?: string; originalId?: string; groupId?: string };
+export type QuantityOrder = { id: string; plan: StockPlan; group?: GroupPlan; status: "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "POSTED"; version: number };
 export type InventoryBook = {
   version: 1; method: InventoryMethod; items: InventoryItem[]; warehouses: Warehouse[];
   accounts: { stock: string; cogs: string; adjustment: string; variance: string; opening: string };
   events: StockEvent[]; orders: QuantityOrder[];
+  scopedUsers?: Record<string, Record<string, TrialStockGrant[]>>;
 };
 export type StockCommand =
+  | { action: "stock-access"; userId: string; warehouseId: string; grants: TrialStockGrant[] }
   | { action: "stock-setup"; method: InventoryMethod }
   | { action: "stock-item"; item: ItemInput }
   | { action: "stock-warehouse"; code: string; name: string; location: string }
@@ -327,27 +332,35 @@ export function verifyStockPlan(state: Trial, approved: StockPlan, id: string, r
   if (fingerprint(current) !== fingerprint(approved)) stockError("STOCK_REVIEW_AGAIN");
 }
 
-export function appendStock(state: Trial, id: string, plan: StockPlan, journalId?: string) {
+export function appendStock(state: Trial, id: string, plan: StockPlan, journalId?: string, groupId?: string) {
   const book = requireInventory(state);
   if (book.events.some(event => event.id === id)) stockError("STOCK_DUPLICATE_POST");
-  book.events.push({ ...plan, id, postedAt: new Date().toISOString(), ...(journalId ? { journalId } : {}), ...(plan.input.originalId ? { originalId: plan.input.originalId } : {}) });
+  book.events.push({ ...plan, id, postedAt: new Date().toISOString(), ...(journalId ? { journalId } : {}), ...(groupId ? { groupId } : {}),
+    ...(plan.input.originalId ? { originalId: plan.input.originalId } : {}) });
 }
 
-export function makeQuantityOrder(state: Trial, id: string, plan: StockPlan) {
+export function makeQuantityOrder(state: Trial, id: string, plan: StockPlan, group?: GroupPlan) {
   const book = requireInventory(state);
   if (book.orders.length >= 500 || book.orders.some(order => order.plan.reference.toLowerCase() === plan.reference.toLowerCase())) stockError("STOCK_DUPLICATE_ORDER");
-  book.orders.push({ id, plan, status: "DRAFT", version: 1 });
+  book.orders.push({ id, plan, ...(group ? { group } : {}), status: "DRAFT", version: 1 });
 }
 
-export function transitionStockOrder(state: Trial, command: Extract<StockCommand, { action: "stock-transition" }>) {
+export function transitionStockOrder(state: Trial, command: Extract<StockCommand, { action: "stock-transition" }>, verifyGroup: (group: GroupPlan) => void) {
   const order = requireInventory(state).orders.find(row => row.id === command.id) ?? stockError("STOCK_SCOPE");
   const { step, version } = command;
   if (order.version !== version) stockError("STALE");
   const expected = { submit: "DRAFT", approve: "PENDING_APPROVAL", return: "PENDING_APPROVAL", post: "APPROVED" } as const;
   const next = { submit: "PENDING_APPROVAL", approve: "APPROVED", return: "DRAFT", post: "POSTED" } as const;
   if (expected[step] !== order.status && !(step === "return" && order.status === "APPROVED")) stockError("STATUS");
-  if (step !== "return") verifyStockPlan(state, order.plan, order.id, 0);
-  if (step === "post") appendStock(state, order.id, order.plan);
+  if (step !== "return") {
+    if (order.group) verifyGroup(order.group);
+    else verifyStockPlan(state, order.plan, order.id, 0);
+  }
+  if (step === "post") {
+    if (order.group) {
+      for (const row of order.group.rows) if (row.event) appendStock(state, row.event.id, row.event.plan, undefined, order.id);
+    } else appendStock(state, order.id, order.plan);
+  }
   order.status = next[step];
   order.version++;
   return order.id;

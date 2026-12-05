@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { dateOnly } from "./contracts";
+import { stockGrants } from "../public-trial/inventory";
 
 const uuid = z.uuid();
 const treasury = z.enum(["cash", "bank"]);
@@ -21,6 +22,17 @@ const stockItem = z.strictObject({
   inventoryAccountId: z.union([uuid, z.literal("")]), revenueAccountId: z.union([uuid, z.literal("")]), cogsAccountId: z.union([uuid, z.literal("")]),
   tax: z.enum(["exclusive", "inclusive", "exempt"]),
 });
+const taxTreatment = z.enum(["inclusive", "exclusive", "exempt"]);
+const groupDocument = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.enum(["sale", "purchase"]), partyId: uuid, dueDate: z.union([dateOnly, z.literal("")]).optional(), discount: amount,
+    rows: z.array(z.strictObject({ itemId: uuid, quantity: amount, alternate: z.boolean().optional(), warehouseId: uuid.optional(), unitPrice: amount,
+      discount: amount, recoverable: z.boolean().optional(), tax: taxTreatment.optional() })).min(1).max(12) }),
+  z.strictObject({ kind: z.enum(["sales-credit", "purchase-return"]), originalId: uuid, treasury,
+    rows: z.array(z.strictObject({ position: z.number().int().min(0).max(11), quantity: amount })).min(1).max(12) }),
+  z.strictObject({ kind: z.literal("count"), warehouseId: uuid, capturedCount: z.number().int().min(0).max(500),
+    rows: z.array(z.strictObject({ itemId: uuid, actual: amount, expected: z.number().int().nonnegative().max(1_000_000_000),
+      reason: z.string().max(240), unitPrice: amount.optional() })).min(1).max(12) }),
+]);
 const document = z.union([
   z.strictObject({ ...header, kind: z.enum(["sale", "purchase"]), partyId: uuid, dueDate: z.union([dateOnly, z.literal("")]),
     treatment: z.enum(["exclusive", "inclusive", "exempt"]),
@@ -36,6 +48,8 @@ const document = z.union([
 ]);
 
 export const commercialCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("stock-access"), userId: uuid, warehouseId: uuid, grants: z.array(z.enum(stockGrants)).max(stockGrants.length) }),
+  z.strictObject({ action: z.literal("stock-group"), ...header, document: groupDocument }),
   z.strictObject({ action: z.literal("stock-setup"), method: z.enum(["average", "fifo"]) }),
   z.strictObject({ action: z.literal("stock-item"), item: stockItem }),
   z.strictObject({ action: z.literal("stock-warehouse"), code: z.string().max(24), name: z.string().max(100), location: z.string().max(120) }),
@@ -55,4 +69,10 @@ export const commercialCommand = z.discriminatedUnion("action", [
 ]);
 
 export const commercialRequest = z.strictObject({ requestId: uuid, command: commercialCommand });
-export const officeReview = z.strictObject({ requestId: uuid, companyId: uuid, documentId: uuid, done: z.boolean(), note: z.string().trim().min(1).max(600) });
+export const officeReview = z.strictObject({ requestId: uuid, companyId: uuid, documentId: uuid, done: z.boolean(), note: z.string().trim().min(1).max(600),
+  workflow: z.discriminatedUnion("action", [
+    z.strictObject({ action: z.literal("assign"), version: z.number().int().nonnegative(), assigneeId: uuid,
+      dueAt: dateOnly, priority: z.enum(["LOW", "NORMAL", "HIGH"]), description: z.string().trim().min(1).max(240) }),
+    z.strictObject({ action: z.enum(["start", "request-correction", "resolve"]), version: z.number().int().nonnegative() }),
+  ]).optional(),
+});

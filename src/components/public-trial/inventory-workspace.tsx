@@ -11,6 +11,7 @@ import { onForm, value } from "./editor";
 import { accountName } from "./guided-views";
 import { localized, messages, statusNames, type Translate } from "./labels";
 import type { CommercialDispatch } from "./commercial-workspace";
+import { GroupEditor } from "./inventory-group-editor";
 import "./inventory-workspace.css";
 
 type Pair = readonly [string, string];
@@ -59,6 +60,7 @@ function TextField({ name, label, initial, required, limit = 36, direction }: { 
 export function InventoryWorkspace(props: Props) {
   const { state, t, busy, dispatch, access, loadExample } = props;
   const [tab, setTab] = useState<Tab>("summary");
+  const [savedGroup, setSavedGroup] = useState("");
   const book = inventoryBook(state);
   const through = state.financialPeriods.filter(period => period.organizationId === state.companyId).at(-1)?.endsAt ?? asOf(state);
   const icons = { summary: Boxes, catalog: WarehouseIcon, operations: ClipboardCheck, reports: ChartNoAxesCombined };
@@ -84,7 +86,8 @@ export function InventoryWorkspace(props: Props) {
         </nav>
         {tab === "summary" && <><Summary {...props} through={through}/><Policy {...props} book={book}/></>}
         {tab === "catalog" && <Catalog {...props} book={book}/>}
-        {tab === "operations" && <><OperationForm {...props} book={book}/><Orders {...props} book={book}/></>}
+        {tab === "operations" && <><GroupEditor {...props} book={book} allowDraft={!access || access.draft} date={asOf(state)} selectSaved={setSavedGroup}/>
+          <Orders key={savedGroup} {...props} book={book} initial={savedGroup}/><OperationForm {...props} book={book}/></>}
         {tab === "reports" && <Reports {...props} book={book} through={through}/>}
       </>}
   </div>;
@@ -273,16 +276,18 @@ function OperationForm({ state, book, t, busy, dispatch, access, professional }:
   </section>;
 }
 
-function Orders({ state, book, t, busy, dispatch, access, openJournal }: LocalProps) {
+function Orders({ state, book, t, busy, dispatch, access, openJournal, initial }: LocalProps & { initial: string }) {
   const commercial = commercialBook(state)!;
-  const [selected, setSelected] = useState("");
-  const docs = commercial.documents.filter(row => row.stock).map(document => ({ id: document.id, plan: document.stock!,
+  const [selected, setSelected] = useState(initial);
+  const docs = commercial.documents.filter(row => row.stock || row.group).map(document => ({ id: document.id, plan: document.stock,
     entry: commercialEntry(state, document), document }));
-  const rows = [...docs.map(row => ({ id: row.id, reference: row.plan.reference, date: row.plan.date, status: row.entry?.status ?? "DRAFT" })),
+  const rows = [...docs.map(row => ({ id: row.id, reference: row.document.reference, date: row.document.date, status: row.entry?.status ?? "DRAFT" })),
     ...book.orders.map(row => ({ id: row.id, reference: row.plan.reference, date: row.plan.date, status: row.status }))].sort((a,b) => b.date.localeCompare(a.date));
   const doc = docs.find(row => row.id === selected);
   const order = book.orders.find(row => row.id === selected);
   const plan = doc?.plan ?? order?.plan;
+  const group = doc?.document.group ?? order?.group;
+  const reference = doc?.document.reference ?? plan?.reference;
   const status = doc?.entry?.status ?? order?.status;
   const authored = doc ? access?.authored.includes(doc.entry?.id ?? "") : access?.authoredOrders?.includes(selected);
   const permission = (step: "submit" | "approve" | "return" | "post" | "discard") =>
@@ -297,10 +302,14 @@ function Orders({ state, book, t, busy, dispatch, access, openJournal }: LocalPr
       rows={rows.map(row => ({ id: row.id, cells: [<button key="reference" type="button" className="trial-secondary" aria-pressed={selected === row.id} onClick={() => setSelected(row.id)}>{row.reference}</button>,
         <bdi key="date">{row.date}</bdi>, row.status === "APPROVED" && access ? t("معتمد", "Approved") : localized(t, statusNames[row.status] ?? statusNames.DRAFT)] }))}/>
       : <p>{t("لا توجد مسودات أو حركات بعد.", "No stock drafts or movements yet.")}</p>}
-    {plan && <div className="inventory-detail"><h4>{localized(t, operationNames[plan.input.kind])} · <bdi>{plan.reference}</bdi></h4>
-      <p>{plan.movements.map(move => <span key={move.warehouseId}>{book.warehouses.find(row => row.id === move.warehouseId)?.name} {qty(move.quantity)} · {money(move.value)} </span>)}</p>
-      {plan.input.reason && <p>{plan.input.reason}</p>}
-      {plan.input.kind === "count" && <p>{t("المتوقع", "Expected")} {qty(plan.input.expected ?? 0)} · {t("الفرق", "Variance")} {qty(plan.movements[0]?.quantity ?? 0)}</p>}
+    {(plan || group) && <div className="inventory-detail"><h4>{localized(t, operationNames[group?.source.kind ?? plan!.input.kind])} · <bdi>{reference}</bdi></h4>
+      {group ? <ul>{group.rows.map((row, index) => <li key={index}>{row.label} · {qty(row.quantity)} {row.unit} · {t("التكلفة", "Cost")} {money(row.cost)}
+        {row.event?.plan.input.kind === "count" && <> · {t("المتوقع", "Expected")} {qty(row.event.plan.input.expected ?? 0)}
+          {" · "}{t("الفرق", "Variance")} {qty(row.event.plan.movements[0]?.quantity ?? 0)}</>}</li>)}</ul> : <>
+        <p>{plan!.movements.map(move => <span key={move.warehouseId}>{book.warehouses.find(row => row.id === move.warehouseId)?.name} {qty(move.quantity)} · {money(move.value)} </span>)}</p>
+        {plan!.input.reason && <p>{plan!.input.reason}</p>}
+        {plan!.input.kind === "count" && <p>{t("المتوقع", "Expected")} {qty(plan!.input.expected ?? 0)} · {t("الفرق", "Variance")} {qty(plan!.movements[0]?.quantity ?? 0)}</p>}
+      </>}
       {doc ? <Table label={t("القيد المرتبط", "Linked journal")} fields={[t("الحساب", "Account"), t("مدين", "Debit"), t("دائن", "Credit")]}
         rows={journalEffects(commercial, doc.document).map((line, index) => {
           const account = state.accounts.find(row => row.id === line.accountId);

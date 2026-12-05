@@ -3,7 +3,7 @@ import { z } from "zod";
 import { commercialRequest } from "@/application/pilot/commercial-contracts";
 import { getSessionUser } from "@/lib/auth";
 import { readBoundedDocumentBody } from "@/lib/document-files";
-import { executeCommercialPilot, readCommercialPilot } from "@/lib/pilot-commercial";
+import { executeCommercialPilot, readCommercialPilot, readWarehouseStock } from "@/lib/pilot-commercial";
 import { PilotError, pilotEnabled } from "@/lib/pilot-access";
 import { enforceRateLimit } from "@/lib/rate-limit";
 import { isSameOriginMutation } from "@/lib/request-security";
@@ -26,7 +26,10 @@ export async function GET(request: Request, { params }: Context) {
     if (!z.uuid().safeParse(id).success) return error("NOT_FOUND", 404);
     const limited = await enforceRateLimit(request, "pilot-commercial-read", { limit: 120, identity: user.id, identityLimit: 80, windowMs: 60_000 });
     if (limited) return limited;
-    return NextResponse.json(await readCommercialPilot(user.id, id), { headers });
+    const warehouse = new URL(request.url).searchParams.get("warehouse");
+    if (warehouse !== null && !z.uuid().safeParse(warehouse).success) return error("NOT_FOUND", 404);
+    const data = warehouse ? await readWarehouseStock(user.id, id, warehouse) : await readCommercialPilot(user.id, id);
+    return NextResponse.json(data, { headers });
   } catch (cause) { return failure(cause); }
 }
 

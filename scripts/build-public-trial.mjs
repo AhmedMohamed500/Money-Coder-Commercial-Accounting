@@ -46,7 +46,7 @@ try {
 
   const runtimePackage = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   writeFileSync(join(stage, "package.json"), JSON.stringify({ private: true,
-    dependencies: Object.fromEntries(["next", "react", "react-dom", "lucide-react"].map(name => [name, runtimePackage.dependencies[name]])),
+    dependencies: Object.fromEntries(["next", "react", "react-dom", "lucide-react", "fflate"].map(name => [name, runtimePackage.dependencies[name]])),
   }));
   const result = spawnSync(process.execPath, [join(root, "node_modules", "next", "dist", "bin", "next"), "build", "--webpack"], {
     cwd: stage, env: { ...buildEnv, NEXT_TELEMETRY_DISABLED: "1", NO_COLOR: "1" }, stdio: "inherit",

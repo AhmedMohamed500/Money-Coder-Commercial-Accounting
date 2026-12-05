@@ -122,7 +122,7 @@ th { background: var(--wash); }
 @media print {
   body { background: white; color: black; }
   .trial-shell { max-width: none; padding: 0; }
-  body:not(:has(.v41-printable, .inventory-print)) :is(.trial-shell > :not(.trial-content), .trial-content > :not(.trial-report), .trial-report button,
+  body:not([data-count-print]):not(:has(.v41-printable, .inventory-print)) :is(.trial-shell > :not(.trial-content), .trial-content > :not(.trial-report), .trial-report button,
   .trial-report th:last-child, .trial-report td:last-child) { display: none; }
   .trial-card { border: 0; padding: 0; }
   .trial-table { overflow: visible; }

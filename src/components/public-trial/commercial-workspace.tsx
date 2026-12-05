@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { commercialBook, commercialEntry, commercialFindings, commercialReport, gross, journalEffects, partyStatement, priceInvoice } from "@/application/public-trial/commercial";
+import { commercialBook, commercialEntry, commercialFindings, commercialReport, gross, isReversible, journalEffects, partyStatement, priceInvoice } from "@/application/public-trial/commercial";
 import { commercialKinds, type CommercialAction, type CommercialDocument, type CommercialKind, type CompanyCommercialBook, type DocumentInput,
   type InvoiceFormLine, type PartyKind, type TaxTreatment, type Treasury } from "@/application/public-trial/commercial-types";
 import { activeCompany, decimal, type JournalAction, type Trial } from "@/application/public-trial/ledger";
@@ -18,7 +18,7 @@ const titles = {
   receipt: ["سند قبض", "Receipt voucher"], payment: ["سند صرف", "Payment voucher"], transfer: ["تحويل خزنة وبنك", "Cash / bank transfer"],
   "opening-receivable": ["رصيد عميل افتتاحي", "Customer opening balance"], "opening-payable": ["رصيد مورد افتتاحي", "Supplier opening balance"],
   "customer-advance": ["دفعة مقدمة من عميل", "Customer advance"], "supplier-advance": ["دفعة مقدمة لمورد", "Supplier advance"],
-  "apply-advance": ["تسوية دفعة مقدمة", "Apply advance"], reversal: ["عكس سند أو تحويل", "Reverse voucher or transfer"],
+  "apply-advance": ["تسوية دفعة مقدمة", "Apply advance"], reversal: ["عكس سند أو دفعة أو تسوية", "Reverse a voucher, advance or advance allocation"],
 } as const;
 const actionNames: Record<JournalAction, readonly [string, string]> = {
   submit: ["إرسال للمراجعة", "Submit for review"], approve: ["محاكاة الاعتماد", "Simulate approval"],
@@ -151,7 +151,7 @@ function DocumentForm({ state, book, t, busy, dispatch, defaultDate, saved }: Co
   const parties = book.parties.filter(party => party.kind === (customer ? "customer" : "supplier"));
   const posted = book.documents.filter(item => commercialEntry(state, item)?.status === "POSTED");
   const returning = kind === "sales-credit" || kind === "purchase-return";
-  const targets = posted.filter(item => (!returning || !item.stock) && (item.kind === (customer ? "sale" : "purchase") ||
+  const targets = posted.filter(item => (!returning || (!item.stock && !item.group)) && (item.kind === (customer ? "sale" : "purchase") ||
     ((voucher || kind === "apply-advance") && item.kind === (customer ? "opening-receivable" : "opening-payable"))));
   const advances = posted.filter(item => item.kind === "customer-advance" || item.kind === "supplier-advance");
   let preview: ReturnType<typeof priceInvoice> | undefined;
@@ -220,8 +220,8 @@ function DocumentForm({ state, book, t, busy, dispatch, defaultDate, saved }: Co
           <select value={advanceId} required onChange={event => setAdvance(event.target.value)}><option value="">{t("اختر دفعة مرحّلة", "Select a posted advance")}</option>
             {advances.map(item => <option key={item.id} value={item.id}>{item.reference} · {book.parties.find(party => party.id === item.partyId)?.name}</option>)}</select></label>}
         {kind === "reversal" && <label>{t("المستند المراد عكسه", "Document to reverse")}
-          <select name="reverse" required defaultValue=""><option value="">{t("اختر سندًا أو تحويلًا", "Select a voucher or transfer")}</option>
-            {posted.filter(item => ["receipt", "payment", "transfer"].includes(item.kind) && !book.documents.some(value => value.reversalOfId === item.id))
+          <select name="reverse" required defaultValue=""><option value="">{t("اختر مستندًا مرحّلًا", "Select a posted document")}</option>
+            {posted.filter(item => isReversible(item) && !book.documents.some(value => value.reversalOfId === item.id))
               .map(item => <option key={item.id} value={item.id}>{item.reference}</option>)}</select></label>}
         {(opening || advance) && <label>{t("الطرف", "Counterparty")}<select required name="party" defaultValue=""><option value="">{t("اختر الطرف", "Select a party")}</option>
           {parties.map(party => <option key={party.id} value={party.id}>{party.name}</option>)}</select></label>}
@@ -266,6 +266,10 @@ function DocumentDetail({ state, document, t, busy, dispatch, access, openJourna
     {plan && <Table label={t("بند المخزون", "Stock item")} headings={[t("الصنف", "Item"), t("المستودع", "Warehouse"), t("حركة وحدات الأساس", "Base unit movement"), t("الصافي", "Net"), t("الضريبة", "Tax"), t("التكلفة", "Cost")]}
       rows={plan.movements.map(row => ({ id: row.warehouseId, cells: [stock?.items.find(item => item.id === row.itemId)?.name,
         stock?.warehouses.find(item => item.id === row.warehouseId)?.name, row.quantity / stockScale, money(plan.net), money(plan.tax), money(plan.cost)] }))}/>}
+    {document.group && <Table label={t("بنود المخزون والخدمات", "Stock and service lines")}
+      headings={[t("البند", "Line"), t("الصنف", "Item"), t("الكمية", "Quantity"), t("الصافي", "Net"), t("الضريبة", "Tax"), t("التكلفة", "Cost")]}
+      rows={document.group.rows.map((row, index) => ({ id: String(index), cells: [index + 1, row.label, (row.quantity / stockScale) + " " + row.unit,
+        money(row.net), money(row.tax), money(row.cost)] }))}/>}
     {Boolean(document.withheldMinor) && <p>{t("ضريبة التسوية التوضيحية", "Illustrative settlement tax")} {money(document.withheldMinor!)}</p>}
     {document.allocations?.length ? <Table label={t("التخصيصات", "Allocations")} headings={[t("الفاتورة", "Invoice"), t("المبلغ", "Amount")]}
       rows={document.allocations.map(item => ({ id: item.invoiceId, cells: [book.documents.find(doc => doc.id === item.invoiceId)?.reference, money(item.amountMinor)] }))}/> : null}

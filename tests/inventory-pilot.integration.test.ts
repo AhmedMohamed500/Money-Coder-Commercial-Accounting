@@ -7,16 +7,17 @@ import { inventoryBook } from "@/application/public-trial/inventory";
 import { inventoryReport } from "@/application/public-trial/inventory-reports";
 import { db } from "@/lib/db";
 import { executePilotCommand } from "@/lib/pilot-accounting";
-import { executeCommercialPilot, readCommercialPilot } from "@/lib/pilot-commercial";
+import { executeCommercialPilot, readCommercialPilot, readWarehouseStock } from "@/lib/pilot-commercial";
 import { readPilotWorkspace } from "@/lib/pilot-reporting";
 
 describe.skipIf(process.env.RUN_DB_TESTS !== "1")("V5 persistent stock and journals", () => {
   it("uses the company lock, independent approval, idempotency and rollback for competing sales", async () => {
     expect(new URL(process.env.DATABASE_URL!).hostname).toBe("127.0.0.1");
     const person = (displayName: string) => db.user.create({ data: { email: randomUUID() + "@inventory-fixture.test", passwordHash: "synthetic", displayName, emailVerifiedAt: new Date() } });
-    const [owner, reviewer, outsider] = await Promise.all([person("Inventory owner"), person("Inventory reviewer"), person("Inventory outsider")]);
+    const [owner, reviewer, outsider, clerk] = await Promise.all([person("Inventory owner"), person("Inventory reviewer"), person("Inventory outsider"), person("Warehouse clerk")]);
     const company = await db.organization.create({ data: { legalName: "Inventory fixture", type: "COMMERCIAL_COMPANY", createdById: owner.id,
-      memberships: { create: [{ userId: owner.id, role: "COMPANY_OWNER" }, { userId: reviewer.id, role: "COMPANY_MANAGER" }] } } });
+      memberships: { create: [{ userId: owner.id, role: "COMPANY_OWNER" }, { userId: reviewer.id, role: "COMPANY_MANAGER" },
+        { userId: clerk.id, role: "COMPANY_ACCOUNTANT" }] } } });
     await db.companyAccountingSettings.create({ data: { organizationId: company.id, baseCurrency: "EGP", openingBalanceDate: new Date("2026-01-01") } });
     const scope = { organizationId: company.id, actorUserId: owner.id };
     const pilot = await executePilotCommand(scope, { action: "setup", name: "2026", start: "2026-01-01", end: "2026-12-31" });
@@ -75,5 +76,27 @@ describe.skipIf(process.env.RUN_DB_TESTS !== "1")("V5 persistent stock and journ
     await expect(db.pilotStockEvent.delete({ where: { organizationId_id: { organizationId: company.id, id: purchase } } })).rejects.toThrow();
     const postsInLedger = await db.pilotJournal.count({ where: { organizationId: company.id, status: "POSTED" } });
     expect(postsInLedger).toBe(2);
+
+    const group = (await call({ action: "stock-group", date: "2026-01-04", reference: "GROUP", document: { kind: "purchase", partyId: supplier, discount: "5", rows: [
+      { itemId, warehouseId, quantity: "1", unitPrice: "50", discount: "" },
+      { itemId, warehouseId: destinationId, quantity: "1", unitPrice: "50", discount: "" },
+    ] } })).id;
+    await approve(group);
+    await call({ action: "post", id: group, version: await version(group) });
+    expect(await db.pilotStockEvent.count({ where: { organizationId: company.id, commercialId: group } })).toBe(2);
+    expect(inventoryReport(await state(), { from: "", through: "2026-01-04", warehouse: "", item: "" }))
+      .toMatchObject({ units: 32000, value: 159500, reconciliation: [{ difference: 0 }] });
+    await call({ action: "stock-access", userId: clerk.id, warehouseId, grants: ["view", "receive"] });
+    await expect(readCommercialPilot(clerk.id, company.id)).rejects.toMatchObject({ code: "WAREHOUSE_VIEW_RESTRICTED" });
+    await expect(readWarehouseStock(clerk.id, company.id, destinationId)).rejects.toMatchObject({ status: 404 });
+    expect((await readWarehouseStock(clerk.id, company.id, warehouseId)).items[0]).not.toHaveProperty("valueMinor");
+    const stockCommand = { action: "stock-invoice", reference: "RECEIVING", date: "2026-01-05", partyId: supplier,
+      input: { kind: "purchase", itemId, warehouseId, quantity: "1", unitPrice: "50" } } as const;
+    const clerkKey = randomUUID();
+    await expect(call({ ...stockCommand, input: { ...stockCommand.input, warehouseId: destinationId } }, clerk.id)).rejects.toMatchObject({ code: "WAREHOUSE_FORBIDDEN" });
+    await expect(call(stockCommand, clerk.id, clerkKey)).resolves.toMatchObject({ replay: false });
+    await call({ action: "stock-access", userId: clerk.id, warehouseId, grants: [] });
+    await expect(call(stockCommand, clerk.id, clerkKey)).rejects.toMatchObject({ code: "WAREHOUSE_FORBIDDEN" });
+    await expect(readWarehouseStock(clerk.id, company.id, warehouseId)).rejects.toMatchObject({ status: 404 });
   }, 40_000);
 });

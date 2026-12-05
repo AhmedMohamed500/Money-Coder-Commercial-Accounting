@@ -68,6 +68,13 @@ export function inventoryFindings(state: Trial, through: string) {
   const findings: { rule: string; evidence: string; journalId?: string }[] = [];
   const seen = new Set<string>(), quantities = new Map<string, number>(), costs = new Map<string, number>(), returns = new Map<string, number>();
   const events = book.events.filter(row => row.date <= through);
+  const saleCosts = new Map<string, number>();
+  for (const event of events.filter(row => row.input.kind === "sale" && row.cost)) {
+    const account = book.items.find(row => row.id === event.input.itemId)?.cogsAccountId;
+    const key = event.journalId + ":" + account;
+    saleCosts.set(key, (saleCosts.get(key) ?? 0) + event.cost);
+  }
+  const checked = new Set<string>();
   for (const event of events) {
     const flag = (rule: string) => findings.push({ rule, evidence: event.reference, journalId: event.journalId });
     if (seen.has(event.id)) flag("duplicate");
@@ -85,7 +92,9 @@ export function inventoryFindings(state: Trial, through: string) {
     if (event.input.kind === "sale" && event.cost) {
       const item = book.items.find(row => row.id === event.input.itemId);
       const journal = state.journals.find(row => row.id === event.journalId && row.organizationId === state.companyId && isLedgerEntry(row));
-      if (!item || !journal || !journal.lines.some(line => line.accountId === item.cogsAccountId && line.debitMinor === event.cost)) flag("missing-cogs");
+      const key = event.journalId + ":" + item?.cogsAccountId;
+      if (!checked.has(key) && (!item || !journal || !journal.lines.some(line => line.accountId === item.cogsAccountId && line.debitMinor === saleCosts.get(key)))) flag("missing-cogs");
+      checked.add(key);
     }
     if (event.originalId) {
       const original = events.find(row => row.id === event.originalId);

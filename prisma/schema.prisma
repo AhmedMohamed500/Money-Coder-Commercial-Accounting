@@ -484,7 +484,7 @@ model PilotCommercialDocument {
   allocations PilotCommercialAllocation[] @relation("CommercialSettlement")
   settlements PilotCommercialAllocation[] @relation("CommercialInvoice")
   reviewTasks PilotCommercialReviewTask[]
-  stockEvent PilotStockEvent?
+  stockEvents PilotStockEvent[]
 
   @@id([organizationId, id])
   @@unique([organizationId, journalId])
@@ -513,7 +513,7 @@ model PilotStockEvent {
 
   @@id([organizationId, id])
   @@unique([organizationId, sequence])
-  @@unique([organizationId, commercialId])
+  @@index([organizationId, commercialId])
 }
 
 model PilotCommercialItem {
@@ -559,6 +559,13 @@ model PilotCommercialReviewTask {
   documentId String @db.Uuid
   officeId String @db.Uuid
   done Boolean @default(false)
+  status String @default("NEW") @db.VarChar(24)
+  priority String @default("NORMAL") @db.VarChar(8)
+  assigneeId String? @db.Uuid
+  dueAt DateTime? @db.Date
+  description String? @db.VarChar(240)
+  resolution String? @db.VarChar(600)
+  version Int @default(0)
   updatedAt DateTime @updatedAt
   document PilotCommercialDocument @relation(fields: [organizationId, documentId], references: [organizationId, id], onDelete: Cascade)
   office Organization @relation(fields: [officeId], references: [id], onDelete: Restrict)

@@ -20,12 +20,21 @@
 .inventory-detail dd { margin: 0; overflow-wrap: anywhere; }
 .inventory-detail span { display: inline-block; margin-inline-end: 12px; }
 .v5-inventory details > summary { cursor: pointer; font-weight: 650; padding-block: 12px; }
+.inventory-group-lines { grid-column: 1 / -1; min-inline-size: 0; margin: 0; border: 0; padding: 0; }
+.inventory-group-row { min-inline-size: 0; padding: 12px; margin-block-end: 12px; border: 1px solid #e9d9ce; border-radius: 10px; }
+.inventory-group-row legend, .inventory-group-lines > legend { padding-inline: 6px; font-weight: 650; }
 @media (max-width: 540px) {
   .inventory-nav button { flex: 1 1 42%; justify-content: center; }
   .inventory-distribution li { grid-template-columns: minmax(60px, 1fr) minmax(56px, 1fr) auto; gap: 6px; }
 }
 @page inventory-report { margin: 12mm; }
 @media print {
+  body[data-count-print] *:not(.inventory-count-print, .inventory-count-print *, :has(.inventory-count-print)) { display: none !important; }
+  body[data-count-print] :is(main, .v2-layout, .v2-main, .v5-inventory, .inventory-group-editor, .inventory-group-editor > form) {
+    display: block !important; inline-size: 100%; max-inline-size: none; margin: 0; padding: 0;
+  }
+  body[data-count-print] .inventory-count-print { page: inventory-report; }
+  body[data-count-print] .inventory-group-row { break-inside: avoid; }
   body:has(.inventory-print) { background: #fff !important; }
   body:has(.inventory-print) *:not(.inventory-print, .inventory-print *, :has(.inventory-print)) { display: none !important; }
   body:has(.inventory-print) :is(main, .v2-layout, .v2-main, .v5-inventory, .pilot-commercial) {

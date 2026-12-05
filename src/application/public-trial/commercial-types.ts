@@ -1,4 +1,5 @@
 import type { StockCommand, StockInput, StockPlan } from "./inventory";
+import type { GroupDocument, GroupPlan } from "./inventory-group";
 
 export const commercialKinds = ["sale", "purchase", "sales-credit", "purchase-return", "receipt", "payment", "transfer", "opening-receivable", "opening-payable", "customer-advance", "supplier-advance", "apply-advance", "reversal"] as const;
 export type CommercialKind = typeof commercialKinds[number];
@@ -34,6 +35,7 @@ export type CommercialDocument = {
   withheldMinor?: number;
   settlementRateBps?: number;
   stock?: StockPlan;
+  group?: GroupPlan;
 };
 export type CompanyCommercialBook = {
   version: 1;
@@ -59,6 +61,7 @@ export type DocumentInput =
 
 export type CommercialAction =
   | StockCommand
+  | { action: "stock-group"; reference: string; date: string; document: GroupDocument }
   | { action: "stock-invoice"; input: StockInput; date: string; reference: string; partyId?: string; dueDate?: string; treasury?: Treasury }
   | { action: "initialize" | "upgrade" }
   | { action: "add-party"; kind: PartyKind; name: string }

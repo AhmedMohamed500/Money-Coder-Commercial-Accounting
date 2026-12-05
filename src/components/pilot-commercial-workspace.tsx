@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import type { readCommercialPilot } from "@/lib/pilot-commercial";
 import { CommercialWorkspace, type CommercialDispatch } from "./public-trial/commercial-workspace";
 import { InventoryWorkspace } from "./public-trial/inventory-workspace";
+import { inventoryBook, stockGrants } from "@/application/public-trial/inventory";
 import { localized, messages } from "./public-trial/labels";
 import "./pilot-commercial.css";
 
@@ -19,11 +20,14 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
   const [busy, setBusy] = useState(false);
   const [professional, setProfessional] = useState(false);
   const [inventory, setInventory] = useState(false);
+  const [warehouseMember, selectWarehouseMember] = useState("");
+  const [assignedWarehouse, selectAssignedWarehouse] = useState("");
   const pending = useRef(new Map<string, string>());
   const locked = useRef(false);
   const t = (ar: string, en: string) => english ? en : ar;
   const root = `/company/${id}/accounting`;
   const api = `/api/organizations/${id}/commercial`;
+  const warehouses = inventoryBook(data.state)?.warehouses ?? [];
 
   async function refresh() {
     const response = await fetch(api, { cache: "no-store" });
@@ -73,6 +77,27 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
       <p>{t("أضف طرفًا، ثم احفظ الفاتورة لعرض القيد. مستخدم آخر مخوّل يعتمد المستند، وبعد الترحيل يظهر الرصيد في التقارير.", "Add a party, then save the invoice to preview its journal. An authorized second person approves it. Posting updates the reports.")}</p></aside>}
     {saved && <p role="status" className="v41-guide">{t("تم الحفظ في دفتر الشركة.", "Saved in the company ledger.")}</p>}
     {failure && <p role="alert" className="v41-error">{messages[failure] ? localized(t, messages[failure]) : t("تعذر تنفيذ العملية. حدّث البيانات وحاول مرة أخرى.", "The action could not finish. Refresh and retry.")}</p>}
+    {inventory && data.grants.control && data.warehouseMembers.length > 0 && warehouses.length > 0 && <section className="trial-card">
+      <h2>{t("صلاحيات المستودعات", "Warehouse permissions")}</h2>
+      <p>{t("تطبيق نطاق على عضو يحصر وصوله إلى المستودعات المحددة له. اترك الصلاحية فارغة لإزالتها من المستودع المختار.",
+        "Scoping a member restricts them to their assigned warehouses. Leave permissions unchecked to revoke access to the selected warehouse.")}</p>
+      <form className="trial-fields" onSubmit={event => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        dispatch({ action: "stock-access", userId: warehouseMember, warehouseId: assignedWarehouse, grants: stockGrants.filter(grant => form.has(grant)) });
+      }}>
+        <label>{t("الموظف", "Member")}<select value={warehouseMember} onChange={event => selectWarehouseMember(event.target.value)} required>
+          <option value="">{t("اختر موظفًا", "Choose a member")}</option>{data.warehouseMembers.map(row => <option key={row.userId} value={row.userId}>{row.user.displayName}</option>)}</select></label>
+        <label>{t("المستودع المخصص", "Assigned warehouse")}<select value={assignedWarehouse} onChange={event => selectAssignedWarehouse(event.target.value)} required>
+          <option value="">{t("اختر مستودعًا", "Choose a warehouse")}</option>{warehouses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
+        <fieldset key={warehouseMember + ":" + assignedWarehouse + ":" + JSON.stringify(data.warehouseScopes[warehouseMember]?.[assignedWarehouse])}>
+          <legend>{t("الصلاحيات", "Permissions")}</legend>
+          {stockGrants.map((grant, index) => <label key={grant}><input type="checkbox" name={grant} defaultChecked={data.warehouseScopes[warehouseMember]?.[assignedWarehouse]?.includes(grant)}/>{" "}
+            {t(["عرض", "التكلفة", "إنشاء", "استلام", "صرف", "جرد", "تحويل", "مراجعة"][index], ["View", "Costs", "Create", "Receive", "Issue", "Count", "Transfer", "Review"][index])}</label>)}
+        </fieldset>
+        <button type="submit" disabled={busy}>{t("حفظ صلاحيات المستودع", "Save warehouse permissions")}</button>
+      </form>
+    </section>}
     {data.ready ? inventory ? <InventoryWorkspace state={data.state} {...{t, busy, dispatch, professional}}
       access={{ ...data.grants, authored: data.authored, authoredOrders: data.authoredOrders }}
       openJournal={journal => router.push(`${root}?journal=${journal}&lang=${english ? "en" : "ar"}`)}/>
