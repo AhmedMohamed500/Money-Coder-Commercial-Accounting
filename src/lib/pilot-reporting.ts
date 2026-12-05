@@ -2,20 +2,22 @@ import type { Prisma } from "@prisma/client";
 import { moneyString, type ReportKind } from "@/application/pilot/contracts";
 import { db } from "@/lib/db";
 import { pilotCapabilities, PilotError } from "@/lib/pilot-access";
+import { assertFullWarehouseLedger } from "@/lib/pilot-stock-access";
 
 const zero = BigInt(0);
 const day = (date: Date) => date.toISOString().slice(0, 10);
 type Totals = { debit: bigint; credit: bigint };
-type Filter = { period?: string; account?: string; journal?: string; report: ReportKind };
+type Filter = { period?: string; account?: string; journal?: string; after?: string; report: ReportKind };
 type Cell = { value: string; numeric?: boolean };
 type Row = { cells: Cell[]; journal?: string; document?: string };
 const value = (text: string): Cell => ({ value: text });
 const amount = (number: bigint): Cell => ({ value: moneyString(number), numeric: true });
-const reportLimit = 5_000;
+const pageSize = 500;
 
 export async function readPilotWorkspace(userId: string, organizationId: string, filter: Filter) {
   return db.$transaction(async tx => {
     const grants = await pilotCapabilities(tx, userId, organizationId);
+    await assertFullWarehouseLedger(tx, organizationId, userId, !grants.directMembership);
     const [book, documents] = await Promise.all([
       tx.pilotBook.findUnique({ where: { organizationId }, include: {
         periods: { orderBy: { startsAt: "desc" } },
@@ -109,7 +111,7 @@ async function buildReport(tx: Prisma.TransactionClient, organizationId: string,
   const summary = { revenue: moneyString(revenue), expenses: moneyString(expenses), net: moneyString(revenue - expenses),
     assets: moneyString(assets), liabilities: moneyString(liabilities), equity: moneyString(equity),
     reconciled: filter.account ? null : debitMovement === creditMovement && endingSum === zero && assets === liabilities + equity };
-  const make = (columns: readonly (readonly [string, string])[], rows: Row[]) => ({ columns, rows, summary });
+  const make = (columns: readonly (readonly [string, string])[], rows: Row[], next?: string) => ({ columns, rows, summary, next });
   const accountsById = new Map(accounts.map(account => [account.id, account]));
   const accountLabel = (account: Account) => value(account.code + " · " + account.name);
   const visibleAccounts = relevant.filter(account => before.has(account.id) || activity.has(account.id));
@@ -129,14 +131,35 @@ async function buildReport(tx: Prisma.TransactionClient, organizationId: string,
     if (!income && !filter.account) rows.push({ cells: [value("الأرباح المتراكمة / Accumulated earnings"), value("EQUITY"), amount(retained)] });
     return make([["الحساب", "Account"], ["التصنيف", "Class"], ["الرصيد", "Balance"]], rows);
   }
-  const lines = await tx.pilotJournalLine.findMany({ where: { ...scope, journal: activityFilter },
+  let cursor: { journal: { date: Date; reference: string }; position: number } | null = null;
+  if (filter.after) {
+    const [journalId, position] = filter.after.split(":");
+    cursor = await tx.pilotJournalLine.findFirst({ where: { ...scope, journalId, position: Number(position), journal: activityFilter },
+      select: { position: true, journal: { select: { date: true, reference: true } } } });
+    if (!cursor) throw new PilotError("NOT_FOUND", 404);
+  }
+  const afterFilter: Prisma.PilotJournalLineWhereInput[] | undefined = cursor ? [
+    { journal: { date: { gt: cursor.journal.date } } },
+    { journal: { date: cursor.journal.date, reference: { gt: cursor.journal.reference } } },
+    { journal: cursor.journal, position: { gt: cursor.position } },
+  ] : undefined;
+  const lines = await tx.pilotJournalLine.findMany({ where: { ...scope, journal: activityFilter, OR: afterFilter },
     select: { position: true, accountId: true, debitMinor: true, creditMinor: true,
       journal: { select: { id: true, date: true, reference: true, description: true, documentId: true } } },
-    orderBy: [{ journal: { date: "asc" } }, { journal: { reference: "asc" } }, { position: "asc" }], take: reportLimit + 1 });
-  if (lines.length > reportLimit) throw new PilotError("REPORT_LIMIT", 422);
+    orderBy: [{ journal: { date: "asc" } }, { journal: { reference: "asc" } }, { position: "asc" }], take: pageSize + 1 });
   const running = new Map<string, bigint>();
   const ledger = filter.report === "ledger";
-  const rows = lines.map(line => {
+  if (ledger && cursor) {
+    const prior = await tx.pilotJournalLine.groupBy({ by: ["accountId"], where: { ...scope, journal: activityFilter, OR: [
+      { journal: { date: { lt: cursor.journal.date } } },
+      { journal: { date: cursor.journal.date, reference: { lt: cursor.journal.reference } } },
+      { journal: cursor.journal, position: { lte: cursor.position } },
+    ] }, _sum: { debitMinor: true, creditMinor: true } });
+    for (const row of prior) running.set(row.accountId, balance(before, row.accountId) + (row._sum.debitMinor ?? zero) - (row._sum.creditMinor ?? zero));
+  }
+  const visibleLines = lines.slice(0, pageSize);
+  const last = visibleLines.at(-1);
+  const rows = visibleLines.map(line => {
     const current = (running.get(line.accountId) ?? balance(before, line.accountId)) + line.debitMinor - line.creditMinor;
     running.set(line.accountId, current);
     const account = accountsById.get(line.accountId)!;
@@ -148,7 +171,7 @@ async function buildReport(tx: Prisma.TransactionClient, organizationId: string,
   });
   const headers = [["التاريخ", "Date"], ["المرجع", "Reference"], ["الحساب", "Account"], ["البيان", "Description"], ["مدين", "Debit"], ["دائن", "Credit"],
     ...(ledger ? [["الرصيد بطبيعة الحساب", "Normal-side balance"]] : []), ["معرّف المستند", "Document ID"]] as [string, string][];
-  return make(headers, rows);
+  return make(headers, rows, lines.length > pageSize && last ? last.journal.id + ":" + last.position : undefined);
 }
 
 export function reportCsv(report: NonNullable<Awaited<ReturnType<typeof readPilotWorkspace>>["report"]>) {

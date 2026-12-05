@@ -14,14 +14,20 @@ export default async function PilotPage({ params, searchParams }: {
   if (!pilotEnabled()) notFound();
   const [user, { id }, query] = await Promise.all([requireUser(), params, searchParams]);
   if (!user.emailVerifiedAt || !z.uuid().safeParse(id).success) notFound();
-  const parsed = reportFilters.safeParse({ period: query.period, account: query.account, report: query.report, journal: query.journal });
+  const parsed = reportFilters.safeParse({ period: query.period, account: query.account, report: query.report, journal: query.journal, after: query.after });
   if (!parsed.success) notFound();
   const data = await readPilotWorkspace(user.id, id, parsed.data).catch((error: unknown) => {
     if (error instanceof PilotError && error.status === 404) notFound();
+    if (error instanceof PilotError && error.code === "WAREHOUSE_VIEW_RESTRICTED") return null;
     throw error;
   });
+  if (!data) return <DashboardShell user={user}><section>
+    <h1>{query.lang === "en" ? "Warehouse scope required" : "عرض الأستاذ يتطلب صلاحيات المخزون المناسبة"}</h1>
+    <a href={`/company/${id}/accounting/commercial?lang=${query.lang === "en" ? "en" : "ar"}`}>
+      {query.lang === "en" ? "View assigned warehouses" : "عرض المستودعات المصرح بها"}</a>
+  </section></DashboardShell>;
   return <DashboardShell user={user}>
-    <PilotWorkspace key={`${id}:${query.lang}:${query.report}:${query.period}:${query.account}:${query.journal}`}
+    <PilotWorkspace key={`${id}:${query.lang}:${query.report}:${query.period}:${query.account}:${query.journal}:${query.after}`}
       data={data} filter={parsed.data} english={query.lang === "en"} />
   </DashboardShell>;
 }

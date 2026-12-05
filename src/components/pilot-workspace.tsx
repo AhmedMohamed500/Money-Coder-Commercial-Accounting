@@ -8,7 +8,7 @@ import type { readPilotWorkspace } from "@/lib/pilot-reporting";
 import "./pilot-workspace.css";
 
 type Data = Awaited<ReturnType<typeof readPilotWorkspace>>;
-type Filter = { period?: string; account?: string; journal?: string; report: ReportKind };
+type Filter = { period?: string; account?: string; journal?: string; after?: string; report: ReportKind };
 type Line = { accountId: string; debit: string; credit: string };
 const blank = (): Line => ({ accountId: "", debit: "", credit: "" });
 const field = (form: FormData, name: string) => String(form.get(name) ?? "");
@@ -66,6 +66,7 @@ export function PilotWorkspace({ data, filter, english }: { data: Data; filter: 
     const params = new URLSearchParams({ report: filter.report, format: "csv" });
     if (data.periodId) params.set("period", data.periodId);
     if (filter.account) params.set("account", filter.account);
+    if (filter.after) params.set("after", filter.after);
     return api + "?" + params.toString();
   }
   async function send(body: Record<string, unknown>, showJournal = false) {
@@ -137,6 +138,8 @@ export function PilotWorkspace({ data, filter, english }: { data: Data; filter: 
       {summary && <section className="pilot-card pilot-report">
         <header><div><h2>{translate(labels[filter.report])}</h2><p>{t("قيود مرحّلة فقط", "Posted entries only")} · {data.book.currency}</p></div>
           <div className="pilot-actions"><a className="pilot-secondary" href={exportUrl()}>{t("تنزيل CSV", "Download CSV")}</a>
+            {filter.after && <Link href={url({ ...filter, after: undefined })}>{t("أول صفحة", "First page")}</Link>}
+            {data.report?.next && <Link href={url({ ...filter, after: data.report.next })}>{t("الصفحة التالية", "Next page")}</Link>}
             <button type="button" onClick={() => window.print()}>{t("طباعة / PDF", "Print / PDF")}</button></div></header>
         <div className="pilot-metrics">{dashboards.map(([label, amount]) => <div key={label}><span>{label}</span><strong dir="ltr">{amount}</strong></div>)}</div>
         {summary.reconciled !== null && <p className="pilot-reconciliation" data-error={!summary.reconciled}>

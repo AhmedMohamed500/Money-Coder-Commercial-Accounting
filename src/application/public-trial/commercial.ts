@@ -3,8 +3,9 @@ import type { AccountClass } from "@/domain/accounting/types";
 import type { JournalEntry } from "@/domain/demo/types";
 import { activeCompany, decimal, normal, parseAmount, saveAccount, saveDraft, transition, TrialError, type JournalAction, type Trial } from "./ledger";
 import { commercialKinds, type CommercialAccount, type CommercialAction, type CommercialDocument, type CompanyCommercialBook, type DocumentInput, type InvoiceFormLine, type PartyKind, type TaxTreatment } from "./commercial-types";
-import { addInventoryItem, addWarehouse, appendStock, makeQuantityOrder, planStock, requireInventory, setupInventory, stockLocation, transitionStockOrder, verifyStockPlan } from "./inventory";
+import { addInventoryItem, addWarehouse, appendStock, makeQuantityOrder, planStock, requireInventory, setWorkloadLimits, setupInventory, stockLocation, transitionStockOrder, verifyStockPlan } from "./inventory";
 import { combineEffects, planGroup, stableStockPlan, type GroupPlan } from "./inventory-group";
+import { createTradeOrder, isFulfillment, isTradeReturn, planTrade, tradeOrderStage, tradeOrders } from "./trade-operations";
 
 const maxMinor = 10_000_000_000;
 const plans: Record<CommercialAccount, [AccountClass, string]> = {
@@ -15,6 +16,8 @@ const plans: Record<CommercialAccount, [AccountClass, string]> = {
   customerAdvance: ["LIABILITY", "دفعات العملاء المقدمة / Customer advances"], supplierAdvance: ["ASSET", "دفعات الموردين المقدمة / Supplier advances"],
   openingEquity: ["EQUITY", "حساب مقابل الأرصدة الافتتاحية / Opening balance equity"],
   collectionTax: ["ASSET", "تحصيل ضريبي توضيحي / Illustrative collection tax"], withholdingTax: ["LIABILITY", "استقطاع ضريبي توضيحي / Illustrative withholding"],
+  customerCredit: ["LIABILITY", "مبالغ مستحقة الرد للعملاء / Customer refunds payable"],
+  supplierCredit: ["ASSET", "مبالغ مستردة من الموردين / Supplier refunds receivable"],
 };
 const accountKeys = Object.keys(plans) as CommercialAccount[];
 const fail = (code: string): never => { throw new TrialError(code); };
@@ -25,7 +28,7 @@ const roundedRatio = (amount: number, numerator: number, denominator: number) =>
 export const invoiceKind = (document: CommercialDocument) => ["sale", "purchase", "opening-receivable", "opening-payable"].includes(document.kind);
 const isReceivable = (document: CommercialDocument) => document.kind === "sale" || document.kind === "opening-receivable";
 const isAdvance = (document: CommercialDocument) => document.kind === "customer-advance" || document.kind === "supplier-advance";
-export const isReversible = (document: CommercialDocument) => ["receipt", "payment", "transfer", "customer-advance", "supplier-advance", "apply-advance"].includes(document.kind);
+export const isReversible = (document: CommercialDocument) => ["receipt", "payment", "transfer", "customer-advance", "supplier-advance", "apply-advance", "refund"].includes(document.kind);
 const returnKind = (document: CommercialDocument) => document.kind === "sales-credit" || document.kind === "purchase-return";
 export const gross = (document: CommercialDocument) => document.netMinor + document.taxMinor;
 
@@ -133,7 +136,27 @@ export function commercialAllocations(document: CommercialDocument) {
 export function advanceRemaining(advance: CommercialDocument, posted: CommercialDocument[]) {
   const reversed = new Set(posted.filter(item => item.kind === "reversal").map(item => item.reversalOfId));
   if (reversed.has(advance.id)) return 0;
-  return advance.netMinor - sum(posted.filter(item => item.kind === "apply-advance" && item.advanceId === advance.id && !reversed.has(item.id)).map(item => item.appliedMinor));
+  return advance.netMinor - sum(posted.filter(item => !reversed.has(item.id)).map(item =>
+    item.kind === "apply-advance" && item.advanceId === advance.id ? item.appliedMinor : item.kind === "refund" && item.refundSourceId === advance.id ? item.netMinor : 0));
+}
+
+export function refundRemaining(source: CommercialDocument, posted: CommercialDocument[]) {
+  if (isAdvance(source)) return advanceRemaining(source, posted);
+  if (!returnKind(source) || !source.deferRefund) return 0;
+  const reversed = new Set(posted.filter(item => item.kind === "reversal").map(item => item.reversalOfId));
+  return gross(source) - source.appliedMinor - sum(posted.filter(item => item.kind === "refund" && item.refundSourceId === source.id &&
+    !reversed.has(item.id)).map(item => item.netMinor));
+}
+
+function refundSource(state: Trial, document: CommercialDocument) {
+  const posted = postedCommercial(state).filter(item => item.id !== document.id);
+  const source = posted.find(item => item.id === document.refundSourceId) ?? fail("COMMERCIAL_REFUND");
+  if (source.date > document.date || document.netMinor <= 0 || document.netMinor > refundRemaining(source, posted) ||
+    posted.some(item => item.date > document.date && (item.refundSourceId === source.id || item.advanceId === source.id ||
+      item.reversalOfId === source.id))) fail("COMMERCIAL_REFUND");
+  const account = isAdvance(source) ? source.kind === "customer-advance" ? "customerAdvance" : "supplierAdvance"
+    : source.kind === "sales-credit" ? "customerCredit" : "supplierCredit";
+  return { partyId: source.partyId, refundAccount: account } as const;
 }
 
 function assertCredit(state: Trial, document: CommercialDocument) {
@@ -173,6 +196,9 @@ function reversalSource(state: Trial, document: CommercialDocument) {
     book.documents.some(item => item.id !== document.id && item.reversalOfId === original.id)) return fail("COMMERCIAL_REVERSAL");
   if (isAdvance(original) && advanceRemaining(original, postedCommercial(state, document.date)) !== original.netMinor) fail("COMMERCIAL_REVERSAL");
   if (isAdvance(original) && postedCommercial(state).some(item => item.advanceId === original.id && item.date > document.date)) fail("COMMERCIAL_REVERSAL");
+  if (original.kind === "refund" && postedCommercial(state).some(item => item.date > original.date &&
+    (item.reversalOfId === original.refundSourceId || (item.date > document.date &&
+      (item.advanceId === original.refundSourceId || item.refundSourceId === original.refundSourceId))))) fail("COMMERCIAL_REVERSAL");
   const ids = new Set(commercialAllocations(original).map(item => item.invoiceId));
   if (postedCommercial(state).some(item => item.date > document.date && commercialAllocations(item).some(allocation => ids.has(allocation.invoiceId)))) fail("COMMERCIAL_REVERSAL");
   return original;
@@ -191,11 +217,13 @@ function application(state: Trial, document: CommercialDocument) {
     return { partyId: target.partyId, taxMinor: 0, appliedMinor: document.netMinor };
   }
   const priorReturns = applied.filter(returnKind);
+  if (target.operation && !document.operation) fail("TRADE_RETURN_REQUIRED");
   if ((target.stock && !document.stock) || (target.group && !document.group)) fail("STOCK_RETURN_REQUIRED");
   const netReturned = sum(priorReturns.map(item => item.netMinor));
   if (netReturned + document.netMinor > target.netMinor) fail("COMMERCIAL_ALLOCATION");
   const returnedTax = sum(priorReturns.map(item => item.taxMinor));
-  const taxMinor = document.group?.tax ?? document.stock?.tax ?? (roundedRatio(netReturned + document.netMinor, target.taxMinor, target.netMinor) - returnedTax);
+  const taxMinor = document.operation?.tax ?? document.group?.tax ?? document.stock?.tax ??
+    (roundedRatio(netReturned + document.netMinor, target.taxMinor, target.netMinor) - returnedTax);
   if (taxMinor + returnedTax > target.taxMinor || (netReturned + document.netMinor === target.netMinor && taxMinor + returnedTax !== target.taxMinor)) fail("COMMERCIAL_ALLOCATION");
   return { partyId: target.partyId, taxMinor, appliedMinor: Math.min(available, document.netMinor + taxMinor) };
 }
@@ -209,6 +237,12 @@ export function journalEffects(book: CompanyCommercialBook, document: Commercial
   const total = gross(document), remainder = total - allocated;
   const treasury = document.treasury ?? "cash";
   const withheld = document.withheldMinor ?? 0;
+  if (document.operation) {
+    const combined = [...document.operation.effects];
+    if (document.kind === "sales-credit") combined.push(line("receivable", 0, allocated), line(document.deferRefund ? "customerCredit" : treasury, 0, remainder));
+    if (document.kind === "purchase-return") combined.push(line("payable", allocated, 0), line(document.deferRefund ? "supplierCredit" : treasury, remainder, 0));
+    return combineEffects(combined);
+  }
   if (document.group) {
     const balance: Effect[] = [];
     if (document.kind === "purchase") balance.push(line("payable", 0, total));
@@ -231,8 +265,8 @@ export function journalEffects(book: CompanyCommercialBook, document: Commercial
     "stock-movement": () => fail("STOCK_SOURCE"),
     sale: () => [line("receivable", total, 0), line("sales", 0, net), line("outputTax", 0, tax)],
     purchase: () => [line("purchases", net, 0), line("inputTax", tax, 0), line("payable", 0, total)],
-    "sales-credit": () => [line("sales", net, 0), line("outputTax", tax, 0), line("receivable", 0, allocated), line(treasury, 0, remainder)],
-    "purchase-return": () => [line("payable", allocated, 0), line(treasury, remainder, 0), line("purchases", 0, net), line("inputTax", 0, tax)],
+    "sales-credit": () => [line("sales", net, 0), line("outputTax", tax, 0), line("receivable", 0, allocated), line(document.deferRefund ? "customerCredit" : treasury, 0, remainder)],
+    "purchase-return": () => [line("payable", allocated, 0), line(document.deferRefund ? "supplierCredit" : treasury, remainder, 0), line("purchases", 0, net), line("inputTax", 0, tax)],
     receipt: () => [line(treasury, total - withheld, 0), line("collectionTax", withheld, 0), line("receivable", 0, total)],
     payment: () => [line("payable", total, 0), line(treasury, 0, total - withheld), line("withholdingTax", 0, withheld)],
     transfer: () => [line(treasury === "cash" ? "bank" : "cash", total, 0), line(treasury, 0, total)],
@@ -241,6 +275,10 @@ export function journalEffects(book: CompanyCommercialBook, document: Commercial
     "customer-advance": () => [line(treasury, total, 0), line("customerAdvance", 0, total)],
     "supplier-advance": () => [line("supplierAdvance", total, 0), line(treasury, 0, total)],
     "apply-advance": () => document.side === "customer" ? [line("customerAdvance", total, 0), line("receivable", 0, total)] : [line("payable", total, 0), line("supplierAdvance", 0, total)],
+    refund: () => {
+      const account = document.refundAccount ?? fail("COMMERCIAL_REFUND");
+      return account.startsWith("customer") ? [line(account, total, 0), line(treasury, 0, total)] : [line(treasury, total, 0), line(account, 0, total)];
+    },
     reversal: () => {
       const source = book.documents.find(item => item.id === document.reversalOfId);
       if (!source || !isReversible(source)) return fail("COMMERCIAL_REVERSAL");
@@ -295,6 +333,11 @@ export function createCommercialDocument(state: Trial, input: DocumentInput) {
   } else {
     document.netMinor = parseAmount(input.amount);
     if (!document.netMinor) fail("COMMERCIAL_FIELDS");
+    if ("deferRefund" in input) document.deferRefund = input.deferRefund;
+    if ("refundSourceId" in input) {
+      document.refundSourceId = input.refundSourceId;
+      Object.assign(document, refundSource(state, document));
+    }
     if ("partyId" in input) {
       const side = input.kind === "opening-receivable" || input.kind === "customer-advance" ? "customer" : "supplier";
       if (!book.parties.some(item => item.id === input.partyId && item.kind === side)) fail("COMMERCIAL_TARGET");
@@ -406,17 +449,69 @@ function recheckGroup(state: Trial, group: GroupPlan, date: string, reference: s
   if (stableStockPlan(current) !== stableStockPlan(group)) fail("STOCK_REVIEW_AGAIN");
 }
 
+function setupTrade(state: Trial) {
+  const book = requireInventory(state);
+  if (book.tradeAccounts) return;
+  const add = (base: string, name: string, type: AccountClass) => {
+    let available = base;
+    for (let suffix = 2; state.accounts.some(row => row.organizationId === state.companyId && row.code === available); suffix++) available = base + "-" + suffix;
+    return saveAccount(state, { code: available, name, type, normalBalance: normal[type], active: true, postable: true }).id;
+  };
+  book.tradeAccounts = {
+    grni: add("TRD-210", "بضاعة مستلمة غير مفوترة / Goods received not invoiced", "LIABILITY"),
+    delivered: add("TRD-135", "تكلفة تسليم معلقة / Delivered cost clearing", "ASSET"),
+    priceVariance: add("TRD-525", "فروق أسعار المشتريات / Purchase price variance", "EXPENSE"),
+  };
+}
+
+export function createTradeDocument(state: Trial, command: Extract<CommercialAction, { action: "trade-document" }>) {
+  const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
+  const reference = command.reference.trim(), date = command.date, input = command.input;
+  if (!reference || reference.length > 36 || !validDate(date) || book.documents.length >= 500) fail("TRADE_FIELDS");
+  const operation = planTrade(state, book, input, date, reference, input.lines.map(() => crypto.randomUUID()), postedCommercial(state), book.rateBps);
+  const order = tradeOrders(state).find(row => row.id === input.orderId)!;
+  const fulfillment = isFulfillment(input);
+  const document: CommercialDocument = { id: crypto.randomUUID(), journalId: "", reference, date, partyId: fulfillment ? undefined : order.partyId,
+    kind: fulfillment ? "stock-movement" : input.kind === "supplier-invoice" ? "purchase" : input.kind === "supplier-return" ? "purchase-return" :
+      input.kind === "customer-return" ? "sales-credit" : "sale",
+    netMinor: fulfillment ? sum(operation.rows.map(row => row.carrying)) : operation.net,
+    taxMinor: operation.tax, appliedMinor: 0, operation };
+  if (isTradeReturn(input)) {
+    document.invoiceId = input.invoiceId;
+    document.treasury = input.treasury;
+    document.deferRefund = input.deferRefund;
+    Object.assign(document, application(state, document));
+  } else if (!fulfillment) {
+    const party = book.parties.find(row => row.id === order.partyId) ?? fail("COMMERCIAL_TARGET");
+    document.dueDate = defaultCommercialDue(date, party.termsDays ?? 0);
+    if (!validDate(document.dueDate)) fail("TRADE_FIELDS");
+    assertCredit(state, document);
+  }
+  storeCommercialDraft(state, book, document, document.kind === "purchase" || document.kind === "purchase-return");
+  return document.id;
+}
+
 export function advanceCommercial(state: Trial, id: string, action: JournalAction) {
   const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
   const document = book.documents.find(item => item.id === id) ?? fail("COMMERCIAL_TARGET");
   const entry = commercialEntry(state, document) ?? fail("COMMERCIAL_TARGET");
+  if (document.operation && entry.status === "POSTED") fail("STATUS");
   if ((document.stock || document.group) && entry.status === "POSTED") fail("STATUS");
   if (action !== "return") {
     if (document.stock) verifyStockPlan(state, document.stock, id, document.tax?.rateBps ?? book.rateBps);
     if (document.group) recheckGroup(state, document.group, document.date, document.reference);
+    if (document.operation) {
+      const { input, rows, rateBps } = document.operation;
+      const next = planTrade(state, book, input, document.date, document.reference, rows.map(row => row.event?.id ?? ""), postedCommercial(state), rateBps);
+      if (stableStockPlan(next) !== stableStockPlan(document.operation)) fail("STOCK_REVIEW_AGAIN");
+    }
     if (!matchesCommercialJournal(book, document, entry)) fail("COMMERCIAL_MISMATCH");
     assertCredit(state, document);
     if (document.reversalOfId) reversalSource(state, document);
+    else if (document.refundSourceId) {
+      const current = refundSource(state, document);
+      if (current.partyId !== document.partyId || current.refundAccount !== document.refundAccount) fail("COMMERCIAL_REFUND");
+    }
     else if (document.allocations) {
       if (validateAllocations(state, document) !== document.partyId) fail("COMMERCIAL_ALLOCATION");
     } else if (document.invoiceId) {
@@ -428,6 +523,9 @@ export function advanceCommercial(state: Trial, id: string, action: JournalActio
   if (action === "post" && document.stock) appendStock(state, id, document.stock, entry.id);
   if (action === "post" && document.group) {
     for (const row of document.group.rows) if (row.event) appendStock(state, row.event.id, row.event.plan, entry.id, document.id);
+  }
+  if (action === "post" && document.operation) {
+    for (const row of document.operation.rows) if (row.event) appendStock(state, row.event.id, row.event.plan, entry.id, document.id);
   }
 }
 
@@ -476,7 +574,16 @@ export function commercialReport(state: Trial, through: string) {
     const ledger = (movements.get(id) ?? 0) * (customer ? -1 : 1);
     return [{ account, subledger, ledger, difference: subledger - ledger }];
   });
-  return { posted, invoices, advances, taxChecks, advanceChecks, receivable, payable, controlReceivable, controlPayable,
+  const refundChecks = (["customerCredit", "supplierCredit"] as const).flatMap(account => {
+    const id = book.accounts[account];
+    if (!id) return [];
+    const customer = account === "customerCredit";
+    const expected = sum(posted.filter(item => item.kind === (customer ? "sales-credit" : "purchase-return") && item.deferRefund)
+      .map(item => refundRemaining(item, posted)));
+    const actual = (movements.get(id) ?? 0) * (customer ? -1 : 1);
+    return [{ account, subledger: expected, ledger: actual, difference: expected - actual }];
+  });
+  return { posted, invoices, advances, taxChecks, advanceChecks, refundChecks, receivable, payable, controlReceivable, controlPayable,
     receivableDifference: receivable - controlReceivable, payableDifference: payable - controlPayable,
     cash: movements.get(book.accounts.cash) ?? 0, bank: movements.get(book.accounts.bank) ?? 0 };
 }
@@ -511,7 +618,7 @@ export function commercialFindings(state: Trial, through: string) {
   }
   if (report.receivableDifference) issues.push({ rule: "receivable-control", reference: decimal(report.receivableDifference) });
   if (report.payableDifference) issues.push({ rule: "payable-control", reference: decimal(report.payableDifference) });
-  for (const item of [...report.taxChecks, ...report.advanceChecks]) if (item.difference) issues.push({ rule: "commercial-control", reference: `${item.account} · ${decimal(item.difference)}` });
+  for (const item of [...report.taxChecks, ...report.advanceChecks, ...report.refundChecks]) if (item.difference) issues.push({ rule: "commercial-control", reference: `${item.account} · ${decimal(item.difference)}` });
   if (report.cash < 0) issues.push({ rule: "negative-cash", reference: decimal(report.cash) });
   if (report.bank < 0) issues.push({ rule: "negative-bank", reference: decimal(report.bank) });
   return issues;
@@ -519,6 +626,11 @@ export function commercialFindings(state: Trial, through: string) {
 
 export function runCommercialAction(state: Trial, command: CommercialAction) {
   switch (command.action) {
+    case "stock-limits": setWorkloadLimits(state, command.limits); break;
+    case "trade-setup": setupTrade(state); break;
+    case "trade-order": return createTradeOrder(state, commercialBook(state) ?? fail("COMMERCIAL_SETUP"), command);
+    case "trade-order-stage": return tradeOrderStage(state, command, postedCommercial(state));
+    case "trade-document": return createTradeDocument(state, command);
     case "stock-access": {
       const inventory = requireInventory(state);
       if (!inventory.warehouses.some(row => row.id === command.warehouseId)) fail("STOCK_SCOPE");

@@ -1,0 +1,16 @@
+*
+!package.json
+!package-lock.json
+!prisma/
+!prisma/schema.prisma
+!prisma/migrations/
+!prisma/migrations/**
+!next.config.ts
+!next-env.d.ts
+!tsconfig.json
+!postcss.config.mjs
+!tailwind.config.ts
+!public/
+!public/**
+!src/
+!src/**

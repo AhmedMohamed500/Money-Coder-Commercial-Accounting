@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { commercialBook, commercialEntry, createGroupDocument, journalEffects, postedCommercial } from "@/application/public-trial/commercial";
 import type { CommercialAction } from "@/application/public-trial/commercial-types";
 import { stockBalances, stockScale, type InventoryBook } from "@/application/public-trial/inventory";
@@ -10,6 +10,8 @@ import type { CommercialDispatch } from "./commercial-workspace";
 import { accountName } from "./guided-views";
 import { localized, messages, type Translate } from "./labels";
 import { readBridgeFile, spreadsheetTemplate } from "@/application/public-trial/spreadsheet";
+import { activeLimits } from "@/application/public-trial/operation-limits";
+import { ProductPicker } from "./trade-workspace";
 
 type Kind = GroupDocument["kind"];
 const titles = {
@@ -36,9 +38,15 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
   const [preview, setPreview] = useState<{ group: GroupPlan; journal: ReturnType<typeof journalEffects> }>();
   const [error, setError] = useState("");
   const [imported, setImported] = useState(false);
+  const [page, setPage] = useState(0);
+  const [batchCodes, setBatchCodes] = useState("");
+  const [chosenItems, setChosenItems] = useState<string[]>([]);
+  const limit = activeLimits(book.limits);
+  const pageSize = 20;
   const purchasing = mode === "purchase" || mode === "purchase-return";
   const returning = mode === "sales-credit" || mode === "purchase-return";
-  const items = book.items.filter(item => item.active);
+  const items = useMemo(() => book.items.filter(item => item.active), [book.items]);
+  const itemsById = useMemo(() => new Map(items.map(item => [item.id, item])), [items]);
   const warehouses = book.warehouses.filter(item => item.active);
   const parties = commercial.parties.filter(row => row.kind === (purchasing ? "supplier" : "customer"));
   const originals = postedCommercial(state).filter(row => row.group && row.kind === (purchasing ? "purchase" : "sale"));
@@ -50,12 +58,32 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
     setRows(current => current.map((row, position) => position === index ? { ...row, ...change } : row));
   }
   function capture() {
-    const selected = items.filter(item => item.kind === "stock" && (!category || item.category === category));
-    if (!warehouse || !selected.length || selected.length > 12) { setError("STOCK_FIELDS"); return; }
-    const quantities = stockBalances(book).filter(row => row.warehouseId === warehouse);
-    setCount({ capturedCount: book.events.length, rows: selected.map(item => ({ itemId: item.id, actual: "", expected: quantities.find(row => row.itemId === item.id)?.quantity ?? 0,
+    const chosen = new Set(chosenItems);
+    const selected = items.filter(item => item.kind === "stock" && (!category || item.category === category) &&
+      (!chosen.size || chosen.has(item.id)));
+    if (!warehouse || !selected.length || selected.length > limit.count) { setError("STOCK_FIELDS"); return; }
+    const quantities = new Map(stockBalances(book).filter(row => row.warehouseId === warehouse).map(row => [row.itemId, row.quantity]));
+    setCount({ capturedCount: book.events.length, rows: selected.map(item => ({ itemId: item.id, actual: "", expected: quantities.get(item.id) ?? 0,
       reason: "", unitPrice: decimal(item.purchaseMinor) })) });
+    setPage(0);
     clear();
+  }
+  function addCodes() {
+    const codes = [...new Set(batchCodes.split(/[\s,;]+/).map(code => code.trim().toLowerCase()).filter(Boolean))];
+    const selected = codes.map(code => items.find(item => [item.code, item.barcode, item.sku].some(value => value.toLowerCase() === code)));
+    const activeRows = rows.filter(row => row.itemId);
+    if (!codes.length || selected.some(item => !item) || activeRows.length + selected.length > limit.invoice) { setError("STOCK_FIELDS"); return; }
+    setRows([...activeRows, ...selected.map(item => ({ ...blank(), itemId: item!.id,
+      unitPrice: decimal(mode === "sale" ? item!.salesMinor : item!.purchaseMinor), warehouseId: item!.kind === "stock" && warehouses.length === 1 ? warehouses[0].id : undefined }))]);
+    setBatchCodes(""); clear();
+  }
+  function paging(total: number) {
+    return total > pageSize && <div className="trial-actions inventory-group-lines">
+      <button type="button" className="trial-secondary" disabled={!page} onClick={() => setPage(page - 1)}>{t("السابق", "Previous")}</button>
+      <bdi>{page + 1} / {Math.ceil(total / pageSize)}</bdi>
+      <button type="button" className="trial-secondary" disabled={(page + 1) * pageSize >= total}
+        onClick={() => setPage(page + 1)}>{t("التالي", "Next")}</button>
+    </div>;
   }
   async function readCounts(file?: File) {
     setImported(false);
@@ -65,12 +93,13 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
       const result = await readBridgeFile(file);
       const columns = ["itemCode", "actual", "reason"].map(name => result.headers.findIndex(header => header.trim() === name));
       if (columns.some(column => column < 0)) throw new Error();
-      const inputs = result.rows.map(row => ({ code: row[columns[0]]?.trim().toUpperCase(), actual: row[columns[1]] ?? "", reason: row[columns[2]] ?? "" }));
-      const codes = new Set(inputs.map(row => row.code));
-      if (codes.size !== inputs.length || inputs.some(row => !count.rows.some(entry => items.find(item => item.id === entry.itemId)?.code === row.code))) throw new Error();
+      const inputs = new Map(result.rows.map(row => [row[columns[0]]?.trim().toUpperCase(), { actual: row[columns[1]] ?? "", reason: row[columns[2]] ?? "" }]));
+      const captured = new Set(count.rows.map(entry => itemsById.get(entry.itemId)?.code));
+      if (inputs.size !== result.rows.length || [...inputs.keys()].some(code => !code || !captured.has(code))) throw new Error();
       setCount(current => current === count ? { ...count, rows: count.rows.map(entry => {
-        const received = inputs.find(row => row.code === items.find(item => item.id === entry.itemId)?.code);
-        return received ? { ...entry, actual: received.actual, reason: received.reason } : entry;
+        const code = itemsById.get(entry.itemId)?.code;
+        const received = code ? inputs.get(code) : undefined;
+        return received ? { ...entry, ...received } : entry;
       }) } : current);
       setImported(true);
     } catch { setError("BRIDGE_FILE"); }
@@ -117,7 +146,7 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
       const clicked = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
       submit(new FormData(event.currentTarget), clicked?.value !== "save");
     }}>
-      <label>{t("المستند", "Group operation")}<select name="groupKind" value={mode} onChange={event => { setMode(event.target.value as Kind); setOriginal(""); setReturns({}); setCount(undefined); }}>
+        <label>{t("المستند", "Group operation")}<select name="groupKind" value={mode} onChange={event => { setMode(event.target.value as Kind); setOriginal(""); setReturns({}); setCount(undefined); setPage(0); }}>
         {(Object.keys(titles) as Kind[]).map(kind => <option key={kind} value={kind}>{localized(t, titles[kind])}</option>)}</select></label>
       <label>{t("المرجع", "Group reference")}<input name="reference" required maxLength={36}/></label>
       <label>{t("التاريخ", "Group date")}<input type="date" name="date" required defaultValue={companyDate}/></label>
@@ -126,6 +155,10 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
           <option value="">{t("اختر مستودعًا", "Choose a warehouse")}</option>{warehouses.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
         <label>{t("الفئة", "Count category")}<select value={category} onChange={event => { setCategory(event.target.value); setCount(undefined); }}>
           <option value="">{t("كل الأصناف", "All items")}</option>{categoryOptions.map(name => <option key={name}>{name}</option>)}</select></label>
+        <ProductPicker name="countPick" t={t} items={items.filter(item => item.kind === "stock" && !chosenItems.includes(item.id))}
+          selected="" required={false} select={id => { if (id) { setChosenItems([...chosenItems, id]); setCount(undefined); } }}/>
+        {chosenItems.length > 0 && <button className="trial-secondary" type="button" onClick={() => { setChosenItems([]); setCount(undefined); }}>
+          {t("مسح الاختيار", "Clear selected items")} · {chosenItems.length}</button>}
         <button type="button" className="trial-secondary" disabled={!warehouse} onClick={capture}>{t("التقاط الكميات المتوقعة", "Capture expected stock")}</button>
         {count && <>
           <button type="button" className="trial-secondary" onClick={downloadCount}>{t("تنزيل قالب نتيجة الجرد", "Download count results template")}</button>
@@ -134,14 +167,22 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
           {imported && <p role="status">{t("تحديث حقول العد. راجعها قبل الحفظ.", "Count fields populated. Review them before saving.")}</p>}
           <fieldset className="inventory-group-lines inventory-count-print"><legend>{t("ورقة الجرد", "Count sheet")}</legend>
           <p>{warehouses.find(row => row.id === warehouse)?.name}</p>
-          {count.rows.map((row, index) => <fieldset key={row.itemId} className="trial-fields inventory-group-row"><legend>{items.find(item => item.id === row.itemId)?.name}</legend>
-            <p><bdi>{items.find(item => item.id === row.itemId)?.code}</bdi> · {t("المتوقع", "Expected")} <bdi>{row.expected / stockScale}</bdi> · {row.actual === "" ? t("لم يتم العد", "Count missing") : t("تم إدخال العد", "Count entered")}</p>
+          <p>{t("العناصر المعدودة", "Counted items")} {count.rows.filter(row => row.actual !== "").length} / {count.rows.length}</p>
+          {count.rows.slice(page * pageSize, (page + 1) * pageSize).map((row, relative) => {
+            const index = page * pageSize + relative;
+            return <fieldset key={row.itemId} className="trial-fields inventory-group-row"><legend>{itemsById.get(row.itemId)?.name}</legend>
+            <p><bdi>{itemsById.get(row.itemId)?.code}</bdi> · {t("المتوقع", "Expected")} <bdi>{row.expected / stockScale}</bdi> · {row.actual === "" ? t("لم يتم العد", "Count missing") : t("تم إدخال العد", "Count entered")}</p>
             {([["actual", "العد الفعلي", "Actual quantity"], ["reason", "سبب الفرق أو تأكيد عدم وجود فرق", "Reason or confirmation"], ["unitPrice", "تكلفة وحدة لزيادة على رصيد فارغ", "Unit cost for a new balance"]] as const).map(([key, ar, en]) =>
               <label key={key}>{t(ar, en)}<input value={row[key] ?? ""} required={key !== "unitPrice"} onChange={event => setCount({
                 ...count, rows: count.rows.map((item, pos) => pos === index ? { ...item, [key]: event.target.value } : item),
               })}/></label>)}
-          </fieldset>)}
+          </fieldset>;})}
+          {count.rows.length > pageSize && <table className="inventory-count-paper"><thead><tr>
+            <th>{t("الكود", "Code")}</th><th>{t("متوقع", "Expected")}</th><th>{t("فعلي", "Actual")}</th><th>{t("سبب", "Reason")}</th>
+          </tr></thead><tbody>{count.rows.map(row => <tr key={row.itemId}><td>{itemsById.get(row.itemId)?.code}</td>
+            <td>{row.expected / stockScale}</td><td>{row.actual}</td><td>{row.reason}</td></tr>)}</tbody></table>}
         </fieldset></>}
+        {count && paging(count.rows.length)}
       </> : returning ? <>
         <label>{t("الفاتورة الأصلية", "Group original invoice")}<select value={originalId} onChange={event => { setOriginal(event.target.value); setReturns({}); }} required>
           <option value="">{t("اختر فاتورة", "Choose an invoice")}</option>{originals.map(row => <option value={row.id} key={row.id}>{row.reference}</option>)}</select></label>
@@ -154,16 +195,18 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
           {parties.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}</select></label>
         <label>{t("الاستحقاق", "Group due date")}<input name="dueDate" type="date"/></label>
         <label>{t("خصم الفاتورة", "Invoice discount")}<input name="discount" inputMode="decimal" defaultValue="0"/></label>
+        <label>{t("إضافة أكواد متعددة", "Bulk add codes or barcodes")}<input value={batchCodes} onChange={event => setBatchCodes(event.target.value)}/></label>
+        <button className="trial-secondary" type="button" onClick={addCodes}>{t("إضافة الأكواد", "Add codes")}</button>
         <fieldset className="inventory-group-lines"><legend>{t("بنود الفاتورة", "Invoice lines")}</legend>
-          {rows.map((row, index) => {
+          {rows.slice(page * pageSize, (page + 1) * pageSize).map((row, relative) => {
+            const index = page * pageSize + relative;
             const item = items.find(item => item.id === row.itemId);
             return <fieldset className="trial-fields inventory-group-row" key={index} data-group-line={index + 1}><legend>{t("البند", "Line")} {index + 1}</legend>
-              <label>{t("الصنف أو الخدمة", "Item or service")}<select name="itemId" required value={row.itemId} onChange={event => {
-                const selected = items.find(item => item.id === event.target.value);
-                line(index, { itemId: event.target.value, warehouseId: undefined, alternate: false,
+              <ProductPicker name="itemId" t={t} items={items} selected={row.itemId} select={id => {
+                const selected = items.find(item => item.id === id);
+                line(index, { itemId: id, warehouseId: undefined, alternate: false,
                   unitPrice: selected ? decimal(mode === "sale" ? selected.salesMinor : selected.purchaseMinor) : "" });
-              }}><option value="">{t("اختر صنفًا", "Choose an item")}</option>
-                {items.map(item => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+              }}/>
               {item?.kind === "stock" && <label>{t("المستودع", "Line warehouse")}<select name="warehouseId" required value={row.warehouseId ?? ""} onChange={event => line(index, { warehouseId: event.target.value || undefined })}>
                 <option value="">{t("اختر مستودعًا", "Choose a warehouse")}</option>{warehouses.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
               {item?.alternateUnit && <label>{t("الوحدة", "Unit")}<select value={row.alternate ? "alternate" : "base"} onChange={event => line(index, { alternate: event.target.value === "alternate" })}>
@@ -176,7 +219,8 @@ export function GroupEditor({ state, book, busy, t, dispatch, allowDraft, date, 
                 {t("حذف البند", "Remove line")}</button>}
             </fieldset>;
           })}
-          <button type="button" className="trial-secondary" disabled={rows.length >= 12} onClick={() => { setRows([...rows, blank()]); clear(); }}>{t("إضافة بند", "Add line")}</button>
+          {paging(rows.length)}
+          <button type="button" className="trial-secondary" disabled={rows.length >= limit.invoice} onClick={() => { setRows([...rows, blank()]); setPage(Math.floor(rows.length / pageSize)); clear(); }}>{t("إضافة بند", "Add line")}</button>
         </fieldset>
       </>}
       <button type="submit" value="preview" className="trial-secondary">{t("معاينة كل البنود", "Preview all lines")}</button>

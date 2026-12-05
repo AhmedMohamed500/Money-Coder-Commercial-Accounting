@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { commercialBook, commercialEntry, commercialFindings, commercialReport, gross, isReversible, journalEffects, partyStatement, priceInvoice } from "@/application/public-trial/commercial";
+import { commercialBook, commercialEntry, commercialFindings, commercialReport, gross, isReversible, journalEffects, partyStatement, priceInvoice, refundRemaining } from "@/application/public-trial/commercial";
 import { commercialKinds, type CommercialAction, type CommercialDocument, type CommercialKind, type CompanyCommercialBook, type DocumentInput,
   type InvoiceFormLine, type PartyKind, type TaxTreatment, type Treasury } from "@/application/public-trial/commercial-types";
 import { activeCompany, decimal, type JournalAction, type Trial } from "@/application/public-trial/ledger";
@@ -19,6 +19,7 @@ const titles = {
   "opening-receivable": ["رصيد عميل افتتاحي", "Customer opening balance"], "opening-payable": ["رصيد مورد افتتاحي", "Supplier opening balance"],
   "customer-advance": ["دفعة مقدمة من عميل", "Customer advance"], "supplier-advance": ["دفعة مقدمة لمورد", "Supplier advance"],
   "apply-advance": ["تسوية دفعة مقدمة", "Apply advance"], reversal: ["عكس سند أو دفعة أو تسوية", "Reverse a voucher, advance or advance allocation"],
+  refund: ["رد مبلغ مؤهل", "Refund eligible balance"],
 } as const;
 const actionNames: Record<JournalAction, readonly [string, string]> = {
   submit: ["إرسال للمراجعة", "Submit for review"], approve: ["محاكاة الاعتماد", "Simulate approval"],
@@ -99,7 +100,7 @@ export function CommercialWorkspace({ state, t, busy, dispatch, access, focusDoc
       <nav className="v4-panel-nav" aria-label={t("أقسام الدفتر التجاري", "Commercial sections")}>{panels.map(([key, ar, en]) =>
         <button type="button" className="trial-secondary" aria-pressed={panel === key} key={key} onClick={() => setPanel(key)}>{t(ar, en)}</button>)}</nav>
     </section>
-    {!book.accounts.customerAdvance && <section className="trial-card"><p>{t("أضف حسابات الدفعات والضرائب للدفتر القديم.", "Add advance and withholding accounts to this existing book.")}</p>
+    {(!book.accounts.customerAdvance || !book.accounts.customerCredit || !book.accounts.supplierCredit) && <section className="trial-card"><p>{t("أضف حسابات الدفعات والضرائب والمبالغ المستردة للدفتر القديم.", "Add advance, withholding and refund accounts to this existing book.")}</p>
       <button type="button" disabled={busy || (access && !access.control)} onClick={() => dispatch({ action: "upgrade" })}>{t("ترقية حسابات الدفتر", "Upgrade commercial accounts")}</button></section>}
     {panel === "documents" && <>
       {(!access || access.draft) && <DocumentForm {...common} book={book} defaultDate={company.openingDate} saved={showDocument}/>}
@@ -151,7 +152,7 @@ function DocumentForm({ state, book, t, busy, dispatch, defaultDate, saved }: Co
   const parties = book.parties.filter(party => party.kind === (customer ? "customer" : "supplier"));
   const posted = book.documents.filter(item => commercialEntry(state, item)?.status === "POSTED");
   const returning = kind === "sales-credit" || kind === "purchase-return";
-  const targets = posted.filter(item => (!returning || (!item.stock && !item.group)) && (item.kind === (customer ? "sale" : "purchase") ||
+  const targets = posted.filter(item => (!returning || (!item.stock && !item.group && !item.operation)) && (item.kind === (customer ? "sale" : "purchase") ||
     ((voucher || kind === "apply-advance") && item.kind === (customer ? "opening-receivable" : "opening-payable"))));
   const advances = posted.filter(item => item.kind === "customer-advance" || item.kind === "supplier-advance");
   let preview: ReturnType<typeof priceInvoice> | undefined;
@@ -177,10 +178,11 @@ function DocumentForm({ state, book, t, busy, dispatch, defaultDate, saved }: Co
         else if (kind === "customer-advance" || kind === "supplier-advance") input = { ...base, kind, partyId: value(form, "party"), ...settlement };
         else if (kind === "apply-advance") input = { ...base, kind, advanceId, allocations };
         else if (kind === "reversal") input = { ...base, kind, reversalOfId: value(form, "reverse") };
+        else if (kind === "refund") input = { ...base, kind, refundSourceId: value(form, "refundSource"), ...settlement };
         else if (kind === "transfer") input = { ...base, kind, ...settlement };
         else if (kind === "receipt" || kind === "payment") input = multi ? { ...base, kind, allocations, treasury: settlement.treasury, withTax }
           : { ...base, kind, invoiceId: value(form, "invoice"), ...settlement, withTax };
-        else input = { ...base, kind, invoiceId: value(form, "invoice"), ...settlement };
+        else input = { ...base, kind, invoiceId: value(form, "invoice"), ...settlement, deferRefund: form.has("deferRefund") };
         dispatch({ action: "create", document: input }, id => {
           main.reset(); setLines([{ description: "", units: 1, unitPrice: "" }]); saved(id);
           setAdvance("");
@@ -223,6 +225,11 @@ function DocumentForm({ state, book, t, busy, dispatch, defaultDate, saved }: Co
           <select name="reverse" required defaultValue=""><option value="">{t("اختر مستندًا مرحّلًا", "Select a posted document")}</option>
             {posted.filter(item => isReversible(item) && !book.documents.some(value => value.reversalOfId === item.id))
               .map(item => <option key={item.id} value={item.id}>{item.reference}</option>)}</select></label>}
+        {kind === "refund" && <label>{t("مصدر مبلغ الرد", "Refund source")}<select name="refundSource" required>
+          <option value="">{t("اختر إشعارًا أو دفعة مقدمة", "Choose a credit note or advance")}</option>
+          {posted.filter(source => refundRemaining(source, posted) > 0).map(source => <option key={source.id} value={source.id}>
+            {source.reference} · {decimal(refundRemaining(source, posted))} EGP</option>)}</select></label>}
+        {returning && <label><input name="deferRefund" type="checkbox"/> {t("احتفظ بالمتبقي لرد منفصل بعد الاعتماد", "Hold remaining balance for separate approved refund")}</label>}
         {(opening || advance) && <label>{t("الطرف", "Counterparty")}<select required name="party" defaultValue=""><option value="">{t("اختر الطرف", "Select a party")}</option>
           {parties.map(party => <option key={party.id} value={party.id}>{party.name}</option>)}</select></label>}
         {opening && <label>{t("تاريخ الاستحقاق", "Due date")}<input name="due" type="date" defaultValue={defaultDate} required/></label>}
@@ -274,7 +281,9 @@ function DocumentDetail({ state, document, t, busy, dispatch, access, openJourna
     {document.allocations?.length ? <Table label={t("التخصيصات", "Allocations")} headings={[t("الفاتورة", "Invoice"), t("المبلغ", "Amount")]}
       rows={document.allocations.map(item => ({ id: item.invoiceId, cells: [book.documents.find(doc => doc.id === item.invoiceId)?.reference, money(item.amountMinor)] }))}/> : null}
     {(document.kind === "sales-credit" || document.kind === "purchase-return") && <p>
-      {t("تسوية بالفاتورة", "Applied to invoice")} {money(document.appliedMinor)} · {t("مرتجع نقدي أو بنكي", "Treasury refund")} {money(gross(document) - document.appliedMinor)}
+      {t("تسوية بالفاتورة", "Applied to invoice")} {money(document.appliedMinor)} ·
+      {document.deferRefund ? t("مبلغ متاح للرد لاحقًا", "Amount available for later refund") : t("مرتجع نقدي أو بنكي", "Treasury refund")}
+      {" "}{money(gross(document) - document.appliedMinor)}
     </p>}
     {entry ? <>
       <h3>{header}</h3>

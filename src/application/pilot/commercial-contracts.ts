@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { dateOnly } from "./contracts";
 import { stockGrants } from "../public-trial/inventory";
+import { operationLimits } from "../public-trial/operation-limits";
 
 const uuid = z.uuid();
 const treasury = z.enum(["cash", "bank"]);
@@ -26,18 +27,28 @@ const taxTreatment = z.enum(["inclusive", "exclusive", "exempt"]);
 const groupDocument = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.enum(["sale", "purchase"]), partyId: uuid, dueDate: z.union([dateOnly, z.literal("")]).optional(), discount: amount,
     rows: z.array(z.strictObject({ itemId: uuid, quantity: amount, alternate: z.boolean().optional(), warehouseId: uuid.optional(), unitPrice: amount,
-      discount: amount, recoverable: z.boolean().optional(), tax: taxTreatment.optional() })).min(1).max(12) }),
+      discount: amount, recoverable: z.boolean().optional(), tax: taxTreatment.optional() })).min(1).max(operationLimits.invoice) }),
   z.strictObject({ kind: z.enum(["sales-credit", "purchase-return"]), originalId: uuid, treasury,
-    rows: z.array(z.strictObject({ position: z.number().int().min(0).max(11), quantity: amount })).min(1).max(12) }),
-  z.strictObject({ kind: z.literal("count"), warehouseId: uuid, capturedCount: z.number().int().min(0).max(500),
+    rows: z.array(z.strictObject({ position: z.number().int().min(0).max(operationLimits.invoice - 1), quantity: amount })).min(1).max(operationLimits.invoice) }),
+  z.strictObject({ kind: z.literal("count"), warehouseId: uuid, capturedCount: z.number().int().min(0).max(operationLimits.movements),
     rows: z.array(z.strictObject({ itemId: uuid, actual: amount, expected: z.number().int().nonnegative().max(1_000_000_000),
-      reason: z.string().max(240), unitPrice: amount.optional() })).min(1).max(12) }),
+      reason: z.string().max(240), unitPrice: amount.optional() })).min(1).max(operationLimits.count) }),
+]);
+const linePosition = z.number().int().min(0).max(operationLimits.order - 1);
+const tradeInput = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.enum(["supplier-return", "customer-return"]), orderId: uuid, invoiceId: uuid, treasury, deferRefund: z.boolean().optional(),
+    lines: z.array(z.strictObject({ position: linePosition, quantity: amount })).min(1).max(operationLimits.order) }),
+  z.strictObject({ kind: z.enum(["receipt", "delivery"]), orderId: uuid,
+    lines: z.array(z.strictObject({ position: linePosition, quantity: amount })).min(1).max(operationLimits.order) }),
+  z.strictObject({ kind: z.enum(["supplier-invoice", "customer-invoice"]), orderId: uuid, recognition: z.string().max(240).optional(),
+    lines: z.array(z.strictObject({ fulfillmentId: uuid, position: linePosition, quantity: amount,
+      unitPrice: amount.optional(), tax: taxTreatment })).min(1).max(operationLimits.order) }),
 ]);
 const document = z.union([
   z.strictObject({ ...header, kind: z.enum(["sale", "purchase"]), partyId: uuid, dueDate: z.union([dateOnly, z.literal("")]),
     treatment: z.enum(["exclusive", "inclusive", "exempt"]),
     lines: z.array(z.strictObject({ description: z.string().trim().min(1).max(120), units: z.number().int().min(1).max(10000), unitPrice: amount })).min(1).max(12) }),
-  z.strictObject({ ...header, kind: z.enum(["sales-credit", "purchase-return"]), amount, invoiceId: uuid, treasury }),
+  z.strictObject({ ...header, kind: z.enum(["sales-credit", "purchase-return"]), amount, invoiceId: uuid, treasury, deferRefund: z.boolean().optional() }),
   z.strictObject({ ...header, kind: z.enum(["receipt", "payment"]), amount, invoiceId: uuid, treasury, withTax: z.boolean().optional() }),
   z.strictObject({ ...header, kind: z.enum(["receipt", "payment"]), allocations, treasury, withTax: z.boolean().optional() }),
   z.strictObject({ ...header, kind: z.literal("transfer"), amount, treasury }),
@@ -45,9 +56,17 @@ const document = z.union([
   z.strictObject({ ...header, kind: z.enum(["customer-advance", "supplier-advance"]), amount, partyId: uuid, treasury }),
   z.strictObject({ ...header, kind: z.literal("apply-advance"), advanceId: uuid, allocations }),
   z.strictObject({ ...header, kind: z.literal("reversal"), reversalOfId: uuid }),
+  z.strictObject({ ...header, kind: z.literal("refund"), refundSourceId: uuid, amount, treasury }),
 ]);
 
 export const commercialCommand = z.discriminatedUnion("action", [
+  z.strictObject({ action: z.literal("stock-limits"), limits: z.strictObject({ invoice: z.number().int().min(1).max(operationLimits.invoice),
+    count: z.number().int().min(1).max(operationLimits.count), importRows: z.number().int().min(1).max(operationLimits.importRows) }) }),
+  z.strictObject({ action: z.literal("trade-setup") }),
+  z.strictObject({ action: z.literal("trade-order"), ...header, side: z.enum(["purchase", "sale"]), partyId: uuid,
+    lines: z.array(z.strictObject({ itemId: uuid, warehouseId: uuid, quantity: amount, price: amount })).min(1).max(operationLimits.order) }),
+  z.strictObject({ action: z.literal("trade-order-stage"), id: uuid, version: z.number().int().min(1).max(1000000), step: z.enum(["confirm", "cancel"]) }),
+  z.strictObject({ action: z.literal("trade-document"), ...header, input: tradeInput }),
   z.strictObject({ action: z.literal("stock-access"), userId: uuid, warehouseId: uuid, grants: z.array(z.enum(stockGrants)).max(stockGrants.length) }),
   z.strictObject({ action: z.literal("stock-group"), ...header, document: groupDocument }),
   z.strictObject({ action: z.literal("stock-setup"), method: z.enum(["average", "fifo"]) }),

@@ -435,7 +435,28 @@ model PilotCommercialBook {
   parties PilotCommercialParty[]
   documents PilotCommercialDocument[]
   requests PilotCommercialRequest[]
+  importBatches PilotImportBatch[]
   inventory PilotInventoryBook?
+}
+
+model PilotImportBatch {
+  organizationId String @db.Uuid
+  id String @db.Uuid
+  fingerprint String @db.VarChar(64)
+  authorId String @db.Uuid
+  reviewerId String? @db.Uuid
+  committerId String? @db.Uuid
+  status String @default("STAGED") @db.VarChar(12)
+  version Int @default(1)
+  payload Json
+  summary Json
+  createdAt DateTime @default(now())
+  committedAt DateTime?
+  book PilotCommercialBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+
+  @@id([organizationId, id])
+  @@unique([organizationId, fingerprint])
+  @@index([organizationId, createdAt])
 }
 
 model PilotCommercialParty {

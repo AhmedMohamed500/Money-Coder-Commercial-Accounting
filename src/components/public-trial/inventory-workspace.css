@@ -21,6 +21,8 @@
 .inventory-detail span { display: inline-block; margin-inline-end: 12px; }
 .v5-inventory details > summary { cursor: pointer; font-weight: 650; padding-block: 12px; }
 .inventory-group-lines { grid-column: 1 / -1; min-inline-size: 0; margin: 0; border: 0; padding: 0; }
+.trade-product-picker { display: grid; gap: 8px; min-inline-size: 0; }
+.inventory-count-paper { display: none; }
 .inventory-group-row { min-inline-size: 0; padding: 12px; margin-block-end: 12px; border: 1px solid #e9d9ce; border-radius: 10px; }
 .inventory-group-row legend, .inventory-group-lines > legend { padding-inline: 6px; font-weight: 650; }
 @media (max-width: 540px) {
@@ -34,6 +36,9 @@
     display: block !important; inline-size: 100%; max-inline-size: none; margin: 0; padding: 0;
   }
   body[data-count-print] .inventory-count-print { page: inventory-report; }
+  body[data-count-print] .inventory-count-print:has(.inventory-count-paper) .inventory-group-row { display: none !important; }
+  body[data-count-print] .inventory-count-paper { display: table; width: 100%; border-collapse: collapse; }
+  body[data-count-print] .inventory-count-paper :is(td, th) { padding: 5px; border: 1px solid #bbb; text-align: start; }
   body[data-count-print] .inventory-group-row { break-inside: avoid; }
   body:has(.inventory-print) { background: #fff !important; }
   body:has(.inventory-print) *:not(.inventory-print, .inventory-print *, :has(.inventory-print)) { display: none !important; }

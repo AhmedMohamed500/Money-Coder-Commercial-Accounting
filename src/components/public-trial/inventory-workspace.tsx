@@ -12,6 +12,8 @@ import { accountName } from "./guided-views";
 import { localized, messages, statusNames, type Translate } from "./labels";
 import type { CommercialDispatch } from "./commercial-workspace";
 import { GroupEditor } from "./inventory-group-editor";
+import { TradeWorkspace } from "./trade-workspace";
+import { activeLimits, operationLimits } from "@/application/public-trial/operation-limits";
 import "./inventory-workspace.css";
 
 type Pair = readonly [string, string];
@@ -33,7 +35,8 @@ const explanations: Record<InventoryKind, Pair> = {
   "write-off": ["اكتب سبب الشطب. الترحيل يخفض المخزون بالتكلفة الحالية بعد المراجعة.", "Record the reason for the write-off. Posting reduces inventory at its carrying cost after review."],
 };
 const tabs = { summary: ["لوحة المخزون", "Inventory dashboard"], catalog: ["الأصناف والمستودعات", "Items and warehouses"],
-  operations: ["العمليات والمراجعة", "Operations and review"], reports: ["التقارير والرقابة", "Reports and controls"] } as const;
+  operations: ["العمليات والمراجعة", "Operations and review"], trade: ["أوامر الشراء والبيع", "Purchase and sales orders"],
+  reports: ["التقارير والرقابة", "Reports and controls"] } as const;
 type Tab = keyof typeof tabs;
 type Access = { draft: boolean; review: boolean; control: boolean; authored: string[]; authoredOrders?: string[] };
 type Props = { state: Trial; t: Translate; busy: boolean; dispatch: CommercialDispatch; professional?: boolean; access?: Access; openJournal(id: string): void; loadExample?(method: InventoryMethod): void };
@@ -63,7 +66,7 @@ export function InventoryWorkspace(props: Props) {
   const [savedGroup, setSavedGroup] = useState("");
   const book = inventoryBook(state);
   const through = state.financialPeriods.filter(period => period.organizationId === state.companyId).at(-1)?.endsAt ?? asOf(state);
-  const icons = { summary: Boxes, catalog: WarehouseIcon, operations: ClipboardCheck, reports: ChartNoAxesCombined };
+  const icons = { summary: Boxes, catalog: WarehouseIcon, operations: ClipboardCheck, trade: Package, reports: ChartNoAxesCombined };
   return <div className="v5-inventory">
     <header className="trial-card inventory-heading">
       <Package aria-hidden="true" size={30}/><div><h2>{t("المخزون والتكاليف", "Inventory and cost management")}</h2>
@@ -84,10 +87,12 @@ export function InventoryWorkspace(props: Props) {
           {(Object.keys(tabs) as Tab[]).map(item => { const Icon = icons[item]; return <button key={item} type="button"
             className={item === tab ? "" : "trial-secondary"} aria-pressed={item === tab} onClick={() => setTab(item)}><Icon aria-hidden="true" size={17}/>{localized(t, tabs[item])}</button>; })}
         </nav>
-        {tab === "summary" && <><Summary {...props} through={through}/><Policy {...props} book={book}/></>}
+        {tab === "summary" && <><Summary {...props} through={through}/><Policy {...props} book={book}/>
+          {(!access || access.control) && <WorkloadPolicy {...props} book={book}/>}</>}
         {tab === "catalog" && <Catalog {...props} book={book}/>}
         {tab === "operations" && <><GroupEditor {...props} book={book} allowDraft={!access || access.draft} date={asOf(state)} selectSaved={setSavedGroup}/>
           <Orders key={savedGroup} {...props} book={book} initial={savedGroup}/><OperationForm {...props} book={book}/></>}
+        {tab === "trade" && <TradeWorkspace {...props} date={asOf(state)}/>}
         {tab === "reports" && <Reports {...props} book={book} through={through}/>}
       </>}
   </div>;
@@ -126,6 +131,19 @@ function Summary({ state, t, through }: Props & { through: string }) {
   </>;
 }
 
+function WorkloadPolicy({ book, t, busy, dispatch }: LocalProps) {
+  const limits = activeLimits(book.limits);
+  return <details className="trial-card"><summary>{t("حدود التشغيل", "Operational limits")}</summary>
+    <form className="trial-fields" onSubmit={event => onForm(event, form => dispatch({ action: "stock-limits", limits: {
+      invoice: Number(value(form, "invoice")), count: Number(value(form, "count")), importRows: Number(value(form, "importRows")),
+    } }))}>
+      {([["invoice", "بنود الفاتورة", "Invoice lines"], ["count", "بنود الجرد", "Count items"], ["importRows", "صفوف الاستيراد", "Import rows"]] as const).map(([key, ar, en]) =>
+        <label key={key}>{t(ar, en)}<input type="number" name={key} defaultValue={limits[key]} min={1} max={operationLimits[key]} step={1} required/></label>)}
+      <button disabled={busy} type="submit">{t("حفظ حدود التشغيل", "Save operational limits")}</button>
+    </form>
+  </details>;
+}
+
 function Catalog({ state, book, t, busy, dispatch, access }: LocalProps) {
   const fields: [keyof ItemInput, Pair, number, string?][] = [
     ["name", ["اسم الصنف", "Item name"], 100], ["code", ["كود الصنف (اختياري)", "Item code (optional)"], 24],
@@ -140,6 +158,11 @@ function Catalog({ state, book, t, busy, dispatch, access }: LocalProps) {
   const defaults = [["inventoryAccountId", "ASSET", "حساب المخزون", "Inventory account"], ["revenueAccountId", "REVENUE", "حساب الإيراد", "Revenue account"],
     ["cogsAccountId", "EXPENSE", "حساب تكلفة المبيعات", "COGS account"]] as const;
   const [detail, setDetail] = useState("");
+  const [query, setQuery] = useState("");
+  const [page, setPage] = useState(0);
+  const matching = book.items.filter(row => [row.name, row.sku, row.code, row.barcode, row.category]
+    .some(field => field.toLowerCase().includes(query.trim().toLowerCase())));
+  const size = 40;
   const selected = book.items.find(row => row.id === detail);
   const active = (target: "item" | "warehouse", id: string, enabled: boolean) => <button type="button" className="trial-secondary"
     disabled={busy || (access && !access.control)} onClick={() => dispatch({ action: "stock-active", target, id, active: !enabled })}>
@@ -147,9 +170,15 @@ function Catalog({ state, book, t, busy, dispatch, access }: LocalProps) {
   return <>
     <section className="trial-card"><h3>{t("دليل الأصناف", "Product catalog")}</h3>
       <p>{t("الأصناف المخزنية تتأثر بالحركات. الأصناف غير المخزنية والخدمات تستمر عبر الفواتير غير المخزنية.", "Stock items use inventory movements. Non-stock products and services continue through non-stock invoices.")}</p>
-      {book.items.length ? <Table label={t("الأصناف", "Items")} fields={[t("الكود", "Code"), t("الصنف", "Item"), t("الفئة", "Category"), t("الوحدة", "Unit"), t("الإجراء", "Action")]}
-        rows={book.items.map(item => ({ id: item.id, cells: [<bdi key="code">{item.code}</bdi>, <button key="detail" className="trial-secondary" type="button" aria-pressed={detail === item.id} onClick={() => setDetail(detail === item.id ? "" : item.id)}>{item.name}</button>,
+      <label>{t("ابحث في الأصناف", "Search catalog")}<input type="search" value={query} onChange={event => { setQuery(event.target.value); setPage(0); }}/></label>
+      {matching.length ? <Table label={t("الأصناف", "Items")} fields={[t("الكود", "Code"), t("الصنف", "Item"), t("الفئة", "Category"), t("الوحدة", "Unit"), t("الإجراء", "Action")]}
+        rows={matching.slice(page * size, (page + 1) * size).map(item => ({ id: item.id, cells: [<bdi key="code">{item.code}</bdi>, <button key="detail" className="trial-secondary" type="button" aria-pressed={detail === item.id} onClick={() => setDetail(detail === item.id ? "" : item.id)}>{item.name}</button>,
           item.category || "—", item.unit, active("item", item.id, item.active)] }))}/> : <p>{t("لا توجد أصناف بعد.", "No items yet.")}</p>}
+      {matching.length > size && <div className="trial-actions">
+        <button className="trial-secondary" type="button" disabled={!page} onClick={() => setPage(page - 1)}>{t("السابق", "Previous")}</button>
+        <bdi>{page + 1} / {Math.ceil(matching.length / size)}</bdi>
+        <button className="trial-secondary" type="button" disabled={(page + 1) * size >= matching.length} onClick={() => setPage(page + 1)}>{t("التالي", "Next")}</button>
+      </div>}
       {selected && <div className="inventory-detail"><h4>{selected.name}</h4><p>{selected.description || "—"}</p>
         <dl><dt>SKU</dt><dd>{selected.sku || "—"}</dd><dt>{t("الباركود", "Barcode")}</dt><dd>{selected.barcode || "—"}</dd>
           <dt>{t("سعر الشراء / البيع", "Purchase / sales price")}</dt><dd>{money(selected.purchaseMinor)} / {money(selected.salesMinor)}</dd>

@@ -14,6 +14,17 @@ export const statusNames: Record<string, [string, string]> = {
   SAMPLE_REMOVED: ["أُزيل مرفق عيّنة", "Sample removed"], FINDING_ACKNOWLEDGED: ["رُوجعت ملاحظة", "Finding acknowledged"],
 };
 export const messages: Record<string, [string, string]> = {
+  TRADE_SETUP: ["فعّل حسابات مقاصة التجارة أولًا.", "Enable trade clearing accounts first."],
+  TRADE_FIELDS: ["راجع الأمر والأصناف والكميات والتواريخ.", "Check the order, items, quantities and dates."],
+  TRADE_MATCH: ["تحقق من المستند الأصلي والمتبقي القابل للمطابقة.", "Check the source document and remaining matchable quantity."],
+  TRADE_EXCESS: ["تجاوزت الكمية المتبقي من الأمر.", "The quantity exceeds the unfulfilled order quantity."],
+  TRADE_RECOGNITION: ["أضف دليل استيفاء شروط الاعتراف قبل إنشاء فاتورة العميل.", "Record the revenue recognition evidence before preparing the customer invoice."],
+  TRADE_DUPLICATE_ORDER: ["مرجع الأمر مستخدم.", "The order reference is already in use."],
+  TRADE_DUPLICATE_LINE: ["لا تكرر نفس بند الأمر في المستند.", "Select each order line once per document."],
+  TRADE_CANCEL_LINKED: ["الأمر مرتبط بحركة مرحلة. سوِّ الحركة قبل الإلغاء.", "The order has posted movements. Resolve them before cancellation."],
+  TRADE_RETURN_REQUIRED: ["افتح مرتجع الفاتورة المطابقة من شاشة أوامر التجارة.", "Return matched invoice lines from Trade orders."],
+  BRIDGE_REVALIDATE: ["الدفعة أو دفتر الشركة اتغيّر. راجع الدفعة قبل اعتمادها من جديد.", "The batch or company ledger changed. Revalidate before proceeding."],
+  BRIDGE_DUPLICATE_OR_REFERENCE: ["الدفعة أو مرجع مستند مستخدم بالفعل.", "The batch or a document reference already exists."],
   WAREHOUSE_FORBIDDEN: ["صلاحيات المستودع لا تسمح بالإجراء.", "Your warehouse permissions do not allow this action."],
   WAREHOUSE_VIEW_RESTRICTED: ["عرض الدفتر الكامل يتطلب صلاحية كل المستودعات وتكاليفها.", "The full workspace requires stock and cost access to each warehouse."],
   BRIDGE_FILE: ["استخدم قالب CSV أو XLSX صالحًا بصفحة واحدة وقيم ثابتة.", "Use a valid single-sheet XLSX or CSV with literal values."],

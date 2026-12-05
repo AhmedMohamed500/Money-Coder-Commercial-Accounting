@@ -1,6 +1,7 @@
 import { commercialBook, runCommercialAction } from "./commercial";
-import { inventoryBook, type ItemInput } from "./inventory";
+import { inventoryBatchAdder, inventoryBook, type ItemInput } from "./inventory";
 import { activeCompany, classes, normal, parseAmount, saveAccount, saveDraft, transition, TrialError, type Trial } from "./ledger";
+import { activeLimits } from "./operation-limits";
 
 export const templates = {
   accounts: ["code", "name", "class"],
@@ -23,7 +24,7 @@ export function reviewBridge(original: Trial, batch: BridgeImport) {
   const errors: { row: number; code: string }[] = [];
   const company = activeCompany(state) ?? error("COMPANY");
   const history = (state.bridge ??= {})[company.id] ??= [];
-  if (!/^[a-f0-9]{64}$/.test(batch.fingerprint) || !batch.records.length || batch.records.length > 250) error("BRIDGE_FILE");
+  if (!/^[a-f0-9]{64}$/.test(batch.fingerprint) || !batch.records.length || batch.records.length > activeLimits(inventoryBook(state)?.limits).importRows) error("BRIDGE_FILE");
   if (history.some(row => row.fingerprint === batch.fingerprint)) error("BRIDGE_DUPLICATE");
   if (history.length >= 50) error("LIMIT");
   const account = (code: string) => state.accounts.find(row => row.organizationId === company.id && row.active && row.postingAllowed &&
@@ -31,6 +32,7 @@ export function reviewBridge(original: Trial, batch: BridgeImport) {
   const pending = new Map<string, { date: string; memo: string; rows: { row: number; accountId: string; debit: string; credit: string }[] }>();
   const opening = batch.template === "opening-trial";
   const stockKeys = new Set<string>();
+  let addProduct: ReturnType<typeof inventoryBatchAdder> | undefined;
   let debit = 0, credit = 0;
   for (const [index, record] of batch.records.entries()) {
     const row = index + 2;
@@ -59,7 +61,8 @@ export function reviewBridge(original: Trial, batch: BridgeImport) {
             purchasePrice: field("purchasePrice"), salesPrice: field("salesPrice"), minimum: field("minimum"), reorder: field("reorder"),
             inventoryAccountId: "", revenueAccountId: "", cogsAccountId: "" };
           if (!item.code) error("STOCK_FIELDS");
-          runCommercialAction(state, { action: "stock-item", item });
+          addProduct ??= inventoryBatchAdder(state, commercialBook(state)?.accounts.sales ?? "");
+          addProduct(item);
           break;
         }
         case "opening-stock": {

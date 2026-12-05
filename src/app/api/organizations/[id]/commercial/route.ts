@@ -44,7 +44,7 @@ export async function POST(request: Request, { params }: Context) {
     if (limited) return limited;
     if (!request.body || request.headers.get("content-type")?.split(";")[0] !== "application/json") return error("INVALID_INPUT", 400);
     let data: unknown;
-    try { data = JSON.parse((await readBoundedDocumentBody(request.body, 32 * 1024)).toString("utf8")); }
+    try { data = JSON.parse((await readBoundedDocumentBody(request.body, 512 * 1024)).toString("utf8")); }
     catch { return error("INVALID_INPUT", 400); }
     const parsed = commercialRequest.safeParse(data);
     if (!parsed.success) return error("INVALID_INPUT", 400);

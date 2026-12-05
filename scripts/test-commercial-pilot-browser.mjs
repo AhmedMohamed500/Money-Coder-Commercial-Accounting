@@ -138,10 +138,31 @@ export async function runCommercialPilotBrowser({ app, company, staff, companyId
     assert.match(await stockReconciliation.innerText(), /500\.00\s+500\.00\s+0\.00/);
     await owner.screenshot({ path: path.join(output, "pilot-v5-inventory-reconciliation.png"), fullPage: true });
     console.log("PASS: V5 stock catalog, warehouse, invoice, independent approval, receipt posting, and ledger reconciliation in the persistent workspace");
+    await owner.goto(app.base + workspace + "?lang=en&panel=imports");
+    await owner.locator("input[name=bridgeFile]").setInputFiles({
+      name: "synthetic-v52-accounts.csv", mimeType: "text/csv",
+      buffer: Buffer.from("code,name,class\nV52-810,Synthetic V5.2 migration account,EXPENSE\n"),
+    });
+    await owner.getByRole("button", { name: "Validate without saving", exact: true }).click();
+    await owner.getByLabel("I reviewed the fictional batch and approve saving it", { exact: true }).check();
+    await owner.screenshot({ path: path.join(output, "pilot-v52-excel-preview.png"), fullPage: true });
+    await owner.getByRole("button", { name: "Stage batch for review", exact: true }).click();
+    await owner.getByText("Batch staged for independent approval.", { exact: true }).waitFor();
+
+    await reviewer.goto(app.base + office + "?lang=en");
+    await reviewer.getByRole("link", { name: "Excel batches awaiting review", exact: true }).click();
+    await reviewer.getByRole("button", { name: "Approve batch", exact: true }).click();
+    await reviewer.getByText("Import batch updated.", { exact: true }).waitFor();
+
+    await owner.reload();
+    await owner.getByRole("button", { name: "Commit approved batch", exact: true }).click();
+    await owner.getByText(/Committed/).last().waitFor();
+    assert.equal(await owner.getByRole("button", { name: "Commit approved batch", exact: true }).count(), 0);
+    console.log("PASS: V5.2 Pilot CSV dry run, independent office approval and committed company batch");
     assert.deepEqual(errors, []);
     assert.deepEqual(externalRequests, []);
     await writeFile(path.join(output, "persistent-browser.json"), JSON.stringify({ receivable: "90.00", payable: "35.00", postedReversal: true,
-      financial: position, verifiedOfficeReview: true, clientErrors: errors, externalRequests }, null, 2) + "\n");
+      financial: position, verifiedOfficeReview: true, verifiedSyntheticExcel: true, clientErrors: errors, externalRequests }, null, 2) + "\n");
     console.log("PASS: persistent commercial invoices, independent office review, settlement, advance allocation, reversal, financial reports, refresh, PDF and desktop/mobile layouts");
     return { sale, receipt };
   } finally {

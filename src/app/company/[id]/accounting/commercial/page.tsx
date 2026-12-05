@@ -8,7 +8,7 @@ import { readCommercialPilot, readWarehouseMenu, readWarehouseStock } from "@/li
 import { decimal } from "@/application/public-trial/ledger";
 import Link from "next/link";
 
-export default async function CommercialPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ lang?: string; document?: string; warehouse?: string }> }) {
+export default async function CommercialPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ lang?: string; document?: string; warehouse?: string; panel?: string }> }) {
   if (!pilotEnabled()) notFound();
   const [user, { id }, query] = await Promise.all([requireUser(), params, searchParams]);
   if (!user.emailVerifiedAt || !z.uuid().safeParse(id).success || (query.document && !z.uuid().safeParse(query.document).success)) notFound();
@@ -39,8 +39,8 @@ export default async function CommercialPage({ params, searchParams }: { params:
       </section>
     </section></DashboardShell>;
   }
-  return <DashboardShell user={user}>{data ? <PilotCommercialWorkspace key={`${id}:${query.lang}:${query.document}`} initial={data}
-    id={id} english={query.lang === "en"} focusDocument={query.document}/> :
+  return <DashboardShell user={user}>{data ? <PilotCommercialWorkspace key={`${id}:${query.lang}:${query.document}:${query.panel}`} initial={data}
+    id={id} english={query.lang === "en"} focusDocument={query.document} openImports={query.panel === "imports"}/> :
     <section><h1>{query.lang === "en" ? "The commercial pilot currently uses EGP" : "الدفتر التجاري التجريبي يدعم الجنيه المصري حاليًا"}</h1>
       <Link href={`/company/${id}/accounting`}>الأستاذ والتقارير / Ledger and reports</Link></section>}</DashboardShell>;
 }

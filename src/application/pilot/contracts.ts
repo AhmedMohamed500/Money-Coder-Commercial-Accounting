@@ -53,4 +53,5 @@ export const reportFilters = z.strictObject({
   journal: uuid.optional(),
   report: z.enum(reportKinds).default("dashboard"),
   format: z.enum(["json", "csv"]).default("json"),
+  after: z.string().regex(/^[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}:[1-9]\d{0,2}$/).optional(),
 });

@@ -97,7 +97,7 @@ async function startApp(databaseUrl, smtpPort, appOrigin, documentFixture) {
   const child = spawn(process.execPath, [next, ...(documentFixture ? ["dev", "--webpack"] : ["start"]), "--hostname", "127.0.0.1", "--port", String(port)], {
     cwd: root, windowsHide: true, stdio: "ignore", env: {
       ...hostEnvironment, NODE_ENV: documentFixture ? "development" : "production", NEXT_TELEMETRY_DISABLED: "1", DEMO_ONLY_DEPLOYMENT: "0",
-      REAL_CLIENT_PILOT: pilotTest ? "1" : "0",
+      REAL_CLIENT_PILOT: pilotTest ? "1" : "0", PILOT_SYNTHETIC_IMPORT: pilotTest ? "1" : "0",
       ...(documentFixture ? { AUTH_SECRET: randomBytes(32).toString("base64url"),
         PRIVATE_STORAGE_PROVIDER: "local-dev", PRIVATE_STORAGE_PATH: documentFixture } : {}),
       DATABASE_URL: databaseUrl, APP_URL: publicOrigin, RATE_LIMIT_BACKEND: "postgresql", READINESS_TOKEN: readinessToken,

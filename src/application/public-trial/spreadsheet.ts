@@ -1,8 +1,9 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import { TrialError } from "./ledger";
+import { operationLimits } from "./operation-limits";
 
-const maxBytes = 512 * 1024;
-const maxRows = 250;
+const maxBytes = operationLimits.importFileBytes;
+const maxRows = operationLimits.importRows;
 const maxColumns = 24;
 const invalid = (): never => { throw new TrialError("BRIDGE_FILE"); };
 

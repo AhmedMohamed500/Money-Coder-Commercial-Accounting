@@ -6,13 +6,14 @@ import { useRouter } from "next/navigation";
 import type { readCommercialPilot } from "@/lib/pilot-commercial";
 import { CommercialWorkspace, type CommercialDispatch } from "./public-trial/commercial-workspace";
 import { InventoryWorkspace } from "./public-trial/inventory-workspace";
+import { PilotExcelBridge } from "./pilot-excel-bridge";
 import { inventoryBook, stockGrants } from "@/application/public-trial/inventory";
 import { localized, messages } from "./public-trial/labels";
 import "./pilot-commercial.css";
 
 type Workspace = Awaited<ReturnType<typeof readCommercialPilot>>;
 
-export function PilotCommercialWorkspace({ initial, id, english, focusDocument }: { initial: Workspace; id: string; english: boolean; focusDocument?: string }) {
+export function PilotCommercialWorkspace({ initial, id, english, focusDocument, openImports }: { initial: Workspace; id: string; english: boolean; focusDocument?: string; openImports?: boolean }) {
   const router = useRouter();
   const [data, setData] = useState(initial);
   const [failure, setFailure] = useState("");
@@ -20,6 +21,7 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
   const [busy, setBusy] = useState(false);
   const [professional, setProfessional] = useState(false);
   const [inventory, setInventory] = useState(false);
+  const [showImport, setShowImport] = useState(initial.syntheticImport && Boolean(openImports));
   const [warehouseMember, selectWarehouseMember] = useState("");
   const [assignedWarehouse, selectAssignedWarehouse] = useState("");
   const pending = useRef(new Map<string, string>());
@@ -65,8 +67,10 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
   return <section className="pilot-commercial" lang={english ? "en" : "ar"} dir={english ? "ltr" : "rtl"}>
     <header className="trial-card"><h1>{t("الفواتير والدفتر التجاري", "Invoices & commercial books")}</h1>
       <div className="trial-actions">
-        <button type="button" className="trial-secondary" aria-pressed={!inventory} onClick={() => setInventory(false)}>{t("الدفتر التجاري", "Commercial workspace")}</button>
-        <button type="button" className="trial-secondary" aria-pressed={inventory} onClick={() => setInventory(true)}>{t("المخزون والتكاليف", "Inventory and costs")}</button>
+        <button type="button" className="trial-secondary" aria-pressed={!inventory && !showImport} onClick={() => { setInventory(false); setShowImport(false); }}>{t("الدفتر التجاري", "Commercial workspace")}</button>
+        <button type="button" className="trial-secondary" aria-pressed={inventory} onClick={() => { setInventory(true); setShowImport(false); }}>{t("المخزون والتكاليف", "Inventory and costs")}</button>
+        {data.syntheticImport && <button type="button" className="trial-secondary" aria-pressed={showImport} onClick={() => { setShowImport(true); setInventory(false); }}>
+          {t("ترحيل Excel الاختباري", "Synthetic Excel Bridge")}</button>}
         <Link className="trial-secondary" href={`${root}?lang=${english ? "en" : "ar"}`}>{t("الأستاذ والتقارير", "Ledger and reports")}</Link>
         <Link className="trial-secondary" href={`${root}/commercial?lang=${english ? "ar" : "en"}${focusDocument ? `&document=${focusDocument}` : ""}`}>{english ? "العربية" : "English"}</Link>
         <button type="button" className="trial-secondary" aria-pressed={!professional} onClick={() => setProfessional(false)}>{t("الوضع المبسط", "Guided mode")}</button>
@@ -98,7 +102,8 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
         <button type="submit" disabled={busy}>{t("حفظ صلاحيات المستودع", "Save warehouse permissions")}</button>
       </form>
     </section>}
-    {data.ready ? inventory ? <InventoryWorkspace state={data.state} {...{t, busy, dispatch, professional}}
+    {data.ready ? showImport ? <PilotExcelBridge id={id} state={data.state} t={t} refresh={refresh}/>
+      : inventory ? <InventoryWorkspace state={data.state} {...{t, busy, dispatch, professional}}
       access={{ ...data.grants, authored: data.authored, authoredOrders: data.authoredOrders }}
       openJournal={journal => router.push(`${root}?journal=${journal}&lang=${english ? "en" : "ar"}`)}/>
       : <CommercialWorkspace state={data.state} {...{t, busy, dispatch, focusDocument}} access={{ ...data.grants, authored: data.authored }}

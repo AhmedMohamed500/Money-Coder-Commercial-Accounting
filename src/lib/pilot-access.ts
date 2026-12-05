@@ -17,11 +17,11 @@ export async function pilotCapabilities(tx: Prisma.TransactionClient, userId: st
     select: { id: true, legalName: true, tradeName: true },
   });
   if (!organization) throw new PilotError("NOT_FOUND", 404);
-  const [grants, owner] = await Promise.all([
+  const [grants, membership] = await Promise.all([
     organizationGrants(userId, organizationId, tx),
     tx.organizationMembership.findFirst({
-      where: { organizationId, userId, status: "ACTIVE", deletedAt: null, role: { in: ["COMPANY_OWNER", "COMPANY_MANAGER"] } },
-      select: { id: true },
+      where: { organizationId, userId, status: "ACTIVE", deletedAt: null },
+      select: { id: true, role: true },
     }),
   ]);
   if (!grants.has("accounting:view")) throw new PilotError("NOT_FOUND", 404);
@@ -29,7 +29,8 @@ export async function pilotCapabilities(tx: Prisma.TransactionClient, userId: st
     organization,
     draft: grants.has("accounting:draft"),
     review: grants.has("accounting:review"),
-    control: Boolean(owner) && grants.has("accounting:control"),
+    control: (membership?.role === "COMPANY_OWNER" || membership?.role === "COMPANY_MANAGER") && grants.has("accounting:control"),
+    directMembership: Boolean(membership),
     documents: grants.has("documents:view"),
   };
 }

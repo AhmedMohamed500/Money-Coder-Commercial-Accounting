@@ -14,20 +14,23 @@ const labels = {
   "opening-trial": ["ميزان افتتاحي", "Opening trial balance"], "historical-journals": ["قيود تاريخية", "Historical journals"],
 } as const;
 type Loaded = Awaited<ReturnType<typeof readBridgeFile>>;
-type Reviewed = ReturnType<typeof reviewBridge> & { batch: BridgeImport };
+type Reviewed = Pick<ReturnType<typeof reviewBridge>, "errors" | "count" | "drafts" | "debit" | "credit"> & { batch: BridgeImport };
 const save = (blob: Blob, name: string) => {
   const href = URL.createObjectURL(blob);
   const link = Object.assign(document.createElement("a"), { href, download: name });
   link.click();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 };
-export function ExcelBridge({ state, apply, busy, t }: { state: Trial; apply: Apply; busy: boolean; t: Translate }) {
+export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; apply?: Apply; busy: boolean; t: Translate;
+  remote?: { preview(batch: BridgeImport): Promise<Omit<Reviewed, "batch">>; stage(batch: BridgeImport): Promise<void> } }) {
   const [template, setTemplate] = useState<BridgeTemplate>("accounts");
   const [data, setData] = useState<Loaded>();
   const [mapping, setMapping] = useState<Record<string, number>>({});
   const [review, setReview] = useState<Reviewed>();
   const [approved, setApproved] = useState(false);
   const [error, setError] = useState("");
+  const [working, setWorking] = useState(false);
+  const [staged, setStaged] = useState(false);
   const pending = useRef(0);
   const columns = [...templates[template]];
   const history = state.bridge?.[state.companyId] ?? [];
@@ -50,19 +53,32 @@ export function ExcelBridge({ state, apply, busy, t }: { state: Trial; apply: Ap
       setMapping(Object.fromEntries(columns.map(column => [column, loaded.headers.findIndex(key => key.trim().toLowerCase() === column.toLowerCase())])));
     } catch { if (pending.current === key) setError("BRIDGE_FILE"); }
   }
-  function validate() {
+  async function validate() {
     if (!data) return;
     setApproved(false); setReview(undefined); setError("");
     try {
       const chosen = columns.map(column => mapping[column] ?? -1);
       if (chosen.some(index => index < 0) || new Set(chosen).size !== columns.length) throw new Error("BRIDGE_MAPPING");
       const batch = { template, fingerprint: data.fingerprint, records: data.rows.map(row => Object.fromEntries(columns.map(column => [column, row[mapping[column]] ?? ""]))) };
-      setReview({ ...reviewBridge(state, batch), batch });
+      setWorking(true);
+      const result = remote ? await remote.preview(batch) : reviewBridge(state, batch);
+      setReview({ ...result, batch });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "BRIDGE_FILE"); }
+    finally { setWorking(false); }
+  }
+  async function saveBatch(batch: BridgeImport) {
+    if (!remote && apply) { await apply(next => applyBridge(next, batch), reset); return; }
+    if (!remote) return;
+    setWorking(true); setStaged(false); setError("");
+    try { await remote.stage(batch); reset(); setStaged(true); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "BRIDGE_FILE"); }
+    finally { setWorking(false); }
   }
   return <div className="v5-inventory">
     <section className="trial-card"><h2>{t("مركز ترحيل Excel", "Excel Bridge")}</h2>
-      <p className="inventory-guide">{t("استخدم ملفات تدريب افتراضية. القراءة والمعاينة تتمان على جهازك. القيود والأرصدة المالية تُحفظ كمسودات للمتابعة.", "Use fictional training files. Reading and validation happen on this device. Financial entries are saved as drafts for review.")}</p>
+      <p className="inventory-guide">{remote ? t("استخدم ملفًا افتراضيًا فقط. يُقرأ الملف محليًا وتُرسل السطور المُعيّنة للمراجعة قبل الالتزام.",
+        "Use fictional data only. The file is read locally and mapped rows are staged for independent review before commit.") :
+        t("استخدم ملفات تدريب افتراضية. القراءة والمعاينة تتمان على جهازك. القيود والأرصدة المالية تُحفظ كمسودات للمتابعة.", "Use fictional training files. Reading and validation happen on this device. Financial entries are saved as drafts for review.")}</p>
       <div className="trial-fields">
         <label>{t("نوع الترحيل", "Import template")}<select name="bridgeTemplate" value={template} onChange={event => {
           pending.current++; reset(); setTemplate(event.target.value as BridgeTemplate);
@@ -73,6 +89,7 @@ export function ExcelBridge({ state, apply, busy, t }: { state: Trial; apply: Ap
           onChange={event => void open(event.target.files?.[0])}/></label>
       </div>
       {error && <p role="alert">{messages[error] ? localized(t, messages[error]) : t("تعذرت قراءة الملف أو التحقق منه.", "The file could not be read or validated.")}</p>}
+      {staged && <p role="status">{t("الدفعة في انتظار اعتماد مستقل.", "Batch staged for independent approval.")}</p>}
     </section>
     {data && <section className="trial-card"><h3>{t("معاينة وربط الأعمدة", "Preview and map columns")}</h3>
       <p>{t("عدد الصفوف", "Rows")} {data.rows.length} · <bdi title={data.fingerprint}>{data.fingerprint.slice(0, 12)}</bdi></p>
@@ -83,23 +100,24 @@ export function ExcelBridge({ state, apply, busy, t }: { state: Trial; apply: Ap
         <table><thead><tr>{columns.map(column => <th key={column} scope="col">{column}</th>)}</tr></thead>
           <tbody>{data.rows.slice(0, 8).map((row, index) => <tr key={index}>{columns.map(column => <td key={column}>{row[mapping[column]] || "—"}</td>)}</tr>)}</tbody></table>
       </div>
-      <button type="button" onClick={validate}>{t("تحقق دون حفظ", "Validate without saving")}</button>
+      <button type="button" disabled={working || busy} onClick={() => void validate()}>{working ? t("جارٍ التحقق", "Validating") : t("تحقق دون حفظ", "Validate without saving")}</button>
     </section>}
     {review && <section className="trial-card"><h3>{t("نتيجة التحقق والمطابقة", "Validation and reconciliation")}</h3>
       <p>{t("صفوف", "Rows")} {review.count} · {t("مسودات", "Drafts")} {review.drafts} · {t("مدين", "Debit")} <bdi>{decimal(review.debit)}</bdi>
         {" · "}{t("دائن", "Credit")} <bdi>{decimal(review.credit)} EGP</bdi></p>
       {review.errors.length ? <ol>{review.errors.map(issue => <li key={issue.row + issue.code}>{t("الصف", "Row")} {issue.row} ·
         {" "}{messages[issue.code] ? localized(t, messages[issue.code]) : issue.code}</li>)}</ol> : <>
-        <p>{t("الدفعة اجتازت التحقق. لو وافقت، تُحفظ الدفعة كاملة للشركة المختارة.", "Validation passed. Approve to save the entire batch to the selected company.")}</p>
+        <p>{remote ? t("الدفعة صالحة للتقديم إلى المراجع.", "The batch is ready for independent review.") :
+          t("الدفعة اجتازت التحقق. لو وافقت، تُحفظ الدفعة كاملة للشركة المختارة.", "Validation passed. Approve to save the entire batch to the selected company.")}</p>
         <label className="inventory-check"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)}/>
           {t("راجعت البيانات وأوافق على الحفظ التجريبي", "I reviewed the fictional batch and approve saving it")}</label>
-        <button type="button" disabled={busy || !approved} onClick={() => void apply(next => applyBridge(next, review.batch), reset)}>
-          {t("حفظ دفعة الترحيل", "Save import batch")}</button>
+        <button type="button" disabled={busy || working || !approved} onClick={() => void saveBatch(review.batch)}>
+          {remote ? t("تقديم الدفعة للمراجعة", "Stage batch for review") : t("حفظ دفعة الترحيل", "Save import batch")}</button>
       </>}
     </section>}
-    <section className="trial-card"><h3>{t("سجل دفعات الشركة", "Company import history")}</h3>
+    {!remote && <section className="trial-card"><h3>{t("سجل دفعات الشركة", "Company import history")}</h3>
       {history.length ? <ul className="trial-list">{history.map(row => <li key={row.fingerprint}><span>{localized(t, labels[row.template])} · {row.count}</span>
         <bdi>{row.at.slice(0, 10)} · {row.fingerprint.slice(0, 12)}</bdi></li>)}</ul> : <p>{t("لا توجد دفعات محفوظة.", "No saved batches.")}</p>}
-    </section>
+    </section>}
   </div>;
 }

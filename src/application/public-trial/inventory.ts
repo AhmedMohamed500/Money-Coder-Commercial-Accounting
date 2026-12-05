@@ -3,6 +3,8 @@ import { activeCompany, normal, parseAmount, saveAccount, TrialError, type Trial
 import type { AccountClass } from "@/domain/accounting/types";
 import type { TaxTreatment } from "./commercial-types";
 import type { GroupPlan } from "./inventory-group";
+import type { TradeOrder } from "./trade-operations";
+import { operationLimits, type WorkloadLimits } from "./operation-limits";
 
 export const inventoryMethods = ["average", "fifo"] as const;
 export const inventoryKinds = ["purchase", "sale", "sales-credit", "purchase-return", "opening", "transfer", "count", "damage", "write-off"] as const;
@@ -37,6 +39,7 @@ export type Movement = {
 export type StockPlan = {
   input: StockInput; date: string; reference: string; movements: Movement[];
   effects: StockLine[]; cost: number; net: number; tax: number; revenue: number; sourceCost?: number;
+  fulfillment?: "receipt" | "delivery";
 };
 export type StockEvent = StockPlan & { id: string; postedAt: string; journalId?: string; originalId?: string; groupId?: string };
 export type QuantityOrder = { id: string; plan: StockPlan; group?: GroupPlan; status: "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "POSTED"; version: number };
@@ -45,8 +48,12 @@ export type InventoryBook = {
   accounts: { stock: string; cogs: string; adjustment: string; variance: string; opening: string };
   events: StockEvent[]; orders: QuantityOrder[];
   scopedUsers?: Record<string, Record<string, TrialStockGrant[]>>;
+  tradeAccounts?: { grni: string; delivered: string; priceVariance: string };
+  tradeOrders?: TradeOrder[];
+  limits?: WorkloadLimits;
 };
 export type StockCommand =
+  | { action: "stock-limits"; limits: WorkloadLimits }
   | { action: "stock-access"; userId: string; warehouseId: string; grants: TrialStockGrant[] }
   | { action: "stock-setup"; method: InventoryMethod }
   | { action: "stock-item"; item: ItemInput }
@@ -58,6 +65,13 @@ export type StockCommand =
 export const inventoryBook = (state: Trial) => state.inventory?.[state.companyId];
 export function requireInventory(state: Trial): InventoryBook {
   return inventoryBook(state) ?? stockError("STOCK_SETUP");
+}
+
+export function setWorkloadLimits(state: Trial, limits: WorkloadLimits) {
+  for (const key of ["invoice", "count", "importRows"] as const) {
+    if (!Number.isSafeInteger(limits[key]) || limits[key] < 1 || limits[key] > operationLimits[key]) stockError("STOCK_RANGE");
+  }
+  requireInventory(state).limits = { ...limits };
 }
 
 function text(value: string, max: number, required = false) {
@@ -112,15 +126,34 @@ export function setupInventory(state: Trial, method: InventoryMethod) {
   (state.inventory ??= {})[state.companyId] = { version: 1, method, accounts, items: [], warehouses: [], events: [], orders: [] };
 }
 
-export function addInventoryItem(state: Trial, input: ItemInput, defaultRevenueId: string) {
+type CatalogIndex = {
+  codes: Set<string>; skus: Set<string>; barcodes: Set<string>;
+};
+
+export function inventoryBatchAdder(state: Trial, revenueId: string) {
+  const { items } = requireInventory(state);
+  const index: CatalogIndex = {
+    codes: new Set(items.map(item => item.code)),
+    skus: new Set(items.map(item => item.sku.toUpperCase())),
+    barcodes: new Set(items.map(item => item.barcode)),
+  };
+  return (input: ItemInput) => addInventoryItem(state, input, revenueId, index);
+}
+
+export function addInventoryItem(state: Trial, input: ItemInput, defaultRevenueId: string, index?: CatalogIndex) {
   const book = requireInventory(state);
-  let sequence = book.items.length + 1;
-  while (book.items.some(item => item.code === "IT-" + String(sequence).padStart(4, "0"))) sequence++;
-  const code = text(input.code, 24).toUpperCase() || "IT-" + String(sequence).padStart(4, "0");
+  const hasCode = (code: string) => index?.codes.has(code) ?? book.items.some(item => item.code === code);
+  let code = text(input.code, 24).toUpperCase();
+  if (!code) {
+    let sequence = book.items.length + 1;
+    do { code = "IT-" + String(sequence++).padStart(4, "0"); } while (hasCode(code));
+  }
   const sku = text(input.sku, 48), barcode = text(input.barcode, 48);
-  if (!/^[A-Z0-9][A-Z0-9-]{0,23}$/.test(code) ||
-    book.items.some(item => item.code === code || (sku && item.sku.toUpperCase() === sku.toUpperCase()) || (barcode && item.barcode === barcode))) stockError("STOCK_DUPLICATE_ITEM");
-  if (book.items.length >= 150 || !["stock", "non-stock", "service"].includes(input.kind) ||
+  const skuKey = sku.toUpperCase();
+  const duplicateSku = sku && (index?.skus.has(skuKey) ?? book.items.some(item => item.sku.toUpperCase() === skuKey));
+  const duplicateBarcode = barcode && (index?.barcodes.has(barcode) ?? book.items.some(item => item.barcode === barcode));
+  if (!/^[A-Z0-9][A-Z0-9-]{0,23}$/.test(code) || hasCode(code) || duplicateSku || duplicateBarcode) stockError("STOCK_DUPLICATE_ITEM");
+  if (book.items.length >= operationLimits.catalog || !["stock", "non-stock", "service"].includes(input.kind) ||
     !["exclusive", "inclusive", "exempt"].includes(input.tax)) stockError("STOCK_FIELDS");
   const alternateUnit = text(input.alternateUnit, 24);
   const unit = text(input.unit, 24, true);
@@ -140,6 +173,9 @@ export function addInventoryItem(state: Trial, input: ItemInput, defaultRevenueI
     factor: alternateUnit ? quantityOf(input.factor) : stockScale, purchaseMinor: parseAmount(input.purchasePrice),
     salesMinor: parseAmount(input.salesPrice), minimum, reorder, inventoryAccountId, revenueAccountId, cogsAccountId, tax: input.tax, active: true };
   book.items.push(item);
+  index?.codes.add(code);
+  index?.skus.add(skuKey);
+  index?.barcodes.add(barcode);
   return item.id;
 }
 
@@ -213,11 +249,12 @@ export function stockPeriod(state: Trial, date: string) {
   try { assertOpenPeriod(state, state.companyId, date); } catch { stockError("CLOSED"); }
 }
 
-export function planStock(state: Trial, input: StockInput, date: string, reference: string, eventId: string, rateBps: number): StockPlan {
+export function planStock(state: Trial, input: StockInput, date: string, reference: string, eventId: string, rateBps: number,
+  fixedNet?: number, balanceSnapshot?: ReturnType<typeof stockBalances>, returnValue?: { net: number; tax: number; sourceCost: number }): StockPlan {
   const book = requireInventory(state);
   const { kind, itemId, warehouseId } = input;
   stockPeriod(state, date);
-  if (book.events.length >= 500 || !reference.trim() || reference.trim().length > 36 || !inventoryKinds.includes(kind)) stockError("STOCK_FIELDS");
+  if (book.events.length >= operationLimits.movements || !reference.trim() || reference.trim().length > 36 || !inventoryKinds.includes(kind)) stockError("STOCK_FIELDS");
   if (book.events.at(-1)?.date && date < book.events.at(-1)!.date) stockError("STOCK_BACKDATE");
   const item = book.items.find(row => row.id === itemId && row.active) ?? stockError("STOCK_SCOPE");
   if (item.kind !== "stock" || !book.warehouses.some(row => row.id === warehouseId && row.active)) stockError("STOCK_SCOPE");
@@ -228,7 +265,7 @@ export function planStock(state: Trial, input: StockInput, date: string, referen
   const raw = counted * (input.alternate ? item.factor : stockScale);
   if (!Number.isSafeInteger(raw) || raw % stockScale || raw / stockScale > maxQuantity) stockError("STOCK_QUANTITY");
   const quantity = raw / stockScale;
-  const balances = stockBalances(book);
+  const balances = balanceSnapshot ?? stockBalances(book);
   const row = balances.find(balance => balance.itemId === itemId && balance.warehouseId === warehouseId);
   const effects: StockLine[] = [], movements: Movement[] = [];
   const add = (accountId: string, signed: number) => {
@@ -255,7 +292,7 @@ export function planStock(state: Trial, input: StockInput, date: string, referen
   };
   let cost = 0, net = 0, tax = 0, revenue = 0, sourceCost: number | undefined;
   if (kind === "purchase" || kind === "sale") {
-    ({ net, tax } = prices());
+    ({ net, tax } = fixedNet === undefined ? prices() : { net: fixedNet, tax: 0 });
     if (kind === "purchase") {
       cost = net + (input.recoverable === false ? tax : 0);
       receipt(quantity, cost);
@@ -279,6 +316,7 @@ export function planStock(state: Trial, input: StockInput, date: string, referen
     net = remainingPortion(original.net, prior.reduce((sum, event) => sum + event.net, 0));
     tax = remainingPortion(original.tax, prior.reduce((sum, event) => sum + event.tax, 0));
     sourceCost = remainingPortion(original.cost, prior.reduce((sum, event) => sum + (event.sourceCost ?? event.cost), 0));
+    if (returnValue) ({ net, tax, sourceCost } = returnValue);
     if (!net) stockError("STOCK_AMOUNT");
     if (kind === "sales-credit") {
       cost = sourceCost;

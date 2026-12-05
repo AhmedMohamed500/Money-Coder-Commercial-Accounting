@@ -5,6 +5,7 @@ import type { GuidedPreferences } from "./guidance";
 import type { CompanyCommercialBook } from "./commercial-types";
 import type { InventoryBook } from "./inventory";
 import type { BridgeHistory } from "./excel-bridge";
+import { operationLimits } from "./operation-limits";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -133,7 +134,8 @@ export function saveDraft(state: Trial, input: DraftInput) {
   const original = input.id ? journal(state, input.id) : undefined;
   if (original && (original.status !== "DRAFT" || original.source !== input.source)) fail("STATUS");
   if (!original && state.journals.filter(entry => entry.organizationId === organizationId).length >= 1000) fail("LIMIT");
-  if (!field(input.reference, 42) || !field(input.memo, 240) || input.lines.length < 2 || input.lines.length > 24) fail("ENTRY_FIELDS");
+  if (!field(input.reference, 42) || !field(input.memo, 240) || input.lines.length < 2 ||
+      input.lines.length > (input.source === "COMMERCIAL" ? operationLimits.journalLines : 24)) fail("ENTRY_FIELDS");
   const period = datePeriod(state, input.date);
   if (input.source === "OPENING" && (input.date !== company(state).openingDate || state.journals.some(item => item.organizationId === organizationId && item.source === "OPENING" && item.id !== original?.id))) fail("OPENING");
   try { assertUniqueJournalReference(state, organizationId, input.reference.trim(), original?.id); } catch { fail("REFERENCE"); }

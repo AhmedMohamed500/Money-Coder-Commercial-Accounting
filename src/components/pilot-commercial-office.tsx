@@ -10,6 +10,12 @@ import "./pilot-commercial.css";
 
 type Office = Awaited<ReturnType<typeof readCommercialOffice>>;
 type OfficeTask = NonNullable<Office["clients"][number]["pending"][number]["task"]>;
+const tradeLabels: Record<string, [string, string]> = {
+  "unmatched-receipt": ["استلام غير مفوتر", "Unmatched receipt"],
+  "uninvoiced-delivery": ["تسليم غير مفوتر", "Uninvoiced delivery"],
+  "price-variance": ["فرق سعر مورد", "Supplier price variance"],
+  "clearing-difference": ["فرق حساب المقاصة", "Clearing account difference"],
+};
 const taskLabels: Record<string, [string, string]> = {
   NEW: ["جديدة", "New"], ASSIGNED: ["مُسندة", "Assigned"], UNDER_REVIEW: ["قيد المراجعة", "Under review"],
   CORRECTION_REQUIRED: ["تحتاج تصحيحًا", "Correction required"], RESOLVED: ["مكتملة", "Resolved"],
@@ -75,10 +81,17 @@ export function PilotCommercialOffice({ office, officeId, english }: { office: O
           .map(([label, amount]) => <div key={label}>{label}<strong><bdi>{amount} {selected.currency}</bdi></strong></div>)}</div>}
         {selected.balances?.through && <p>{t("الأرصدة المفتوحة حتى", "Outstanding through")} <bdi>{selected.balances.through}</bdi></p>}
         {selected.inventory && <p>{t("قيمة المخزون", "Inventory value")} <bdi>{decimal(selected.inventory.value)} EGP</bdi></p>}
+        {selected.trade && <p>{t("استلام غير مفوتر", "Unmatched goods receipts")} {selected.trade.receipts.length} ·
+          {" "}{t("تسليم غير مفوتر", "Uninvoiced deliveries")} {selected.trade.deliveries.length} ·
+          {" "}{t("فروق المقاصة", "Clearing differences")} <bdi>{decimal(selected.trade.grni.difference)} / {decimal(selected.trade.delivered.difference)} EGP</bdi></p>}
+        {selected.unreviewedImports !== null && <p><Link href={"/company/" + selected.companyId + "/accounting/commercial?panel=imports&lang=" + lang}>{t("دفعات Excel تنتظر المراجعة", "Excel batches awaiting review")}</Link>
+          {" "}{selected.unreviewedImports}</p>}
         {selected.periods.length > 0 && <p>{t("فترات مفتوحة", "Open periods")} {selected.periods.filter(row => row.status === "OPEN").length} ·
           {" "}{t("فترات مقفلة", "Closed periods")} {selected.periods.filter(row => row.status === "CLOSED").length}</p>}
       </section>
       <section className="trial-card"><h2>{t("مهام مراجعة الفواتير والقيود", "Invoice and journal review tasks")}</h2>
+        <p>{t("طلبات رد قيد المراجعة", "Refunds in review")} {selected.pending.filter(row => row.kind === "refund").length} ·
+          {" "}{t("المهام المتأخرة في القائمة", "Overdue tasks in the queue")} {selected.pending.filter(row => !row.completed && row.task?.dueAt && row.task.dueAt < selected.today).length}</p>
         {result && <p role={result === "saved" ? "status" : "alert"}>{result === "saved" ? t("تم تسجيل ملاحظة المكتب.", "Office review note saved.") : t("تعذر تسجيل الملاحظة. تحقق من التفويض وحالة المستند.", "Could not save the note. Check delegation and document status.")}</p>}
         <div className="trial-fields">
           <label>{t("حالة المهمة", "Task status")}<select value={filter.status} onChange={event => setFilter({ ...filter, status: event.target.value })}>
@@ -130,6 +143,8 @@ export function PilotCommercialOffice({ office, officeId, english }: { office: O
         <p>{t("تعليق المكتب يوثّق المتابعة. الاعتماد والترحيل إجراءات منفصلة حسب الصلاحية.", "Office comments track review. Approval and posting are separate authorized actions.")}</p>
       </section>
       <section className="trial-card"><h2>{t("ملاحظات Guardian", "Guardian findings")}</h2>
+        {!!selected.trade?.findings.length && <ul>{selected.trade.findings.map(issue => <li key={issue.rule + (issue.sourceId ?? issue.reference)}>
+          <bdi>{issue.reference}</bdi> · {t(...tradeLabels[issue.rule])} · <bdi>{issue.evidence}</bdi></li>)}</ul>}
         {!!selected.inventory?.findings.length && <ul>{selected.inventory.findings.map((issue, index) => <li key={issue.rule + index}>
           <bdi>{issue.evidence}</bdi> · {t("ضابط المخزون", "Inventory control")} {issue.rule}</li>)}</ul>}
         {!!selected.overdue.length && <ul>{selected.overdue.map(issue => <li key={issue.id}>

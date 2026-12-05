@@ -1,6 +1,7 @@
 import { activeCompany, decimal, parseAmount, type Trial } from "./ledger";
-import { planStock, ratio, requireInventory, stockError, stockPeriod, stockScale, quantityOf, type StockEvent, type StockInput, type StockLine, type StockPlan } from "./inventory";
+import { planStock, ratio, requireInventory, stockBalances, stockError, stockPeriod, stockScale, quantityOf, type StockEvent, type StockInput, type StockLine, type StockPlan } from "./inventory";
 import type { CommercialDocument, CompanyCommercialBook, TaxTreatment, Treasury } from "./commercial-types";
+import { activeLimits } from "./operation-limits";
 
 export type InvoiceRow = {
   itemId: string; quantity: string; alternate?: boolean; warehouseId?: string;
@@ -53,9 +54,12 @@ export function combineEffects(lines: StockLine[]) {
 export function planGroup(state: Trial, book: CompanyCommercialBook, source: GroupDocument, date: string, ref: string,
   eventIds: string[], rateBps: number, posted: CommercialDocument[]) {
   const inventory = requireInventory(state);
+  const limits = activeLimits(inventory.limits);
   stockPeriod(state, date);
-  if (!activeCompany(state) || !source.rows.length || source.rows.length > 12 || eventIds.length !== source.rows.length) stockError("STOCK_FIELDS");
+  if (!activeCompany(state) || !source.rows.length || source.rows.length > (source.kind === "count" ? limits.count : limits.invoice) ||
+      eventIds.length !== source.rows.length) stockError("STOCK_FIELDS");
   const staged: StockEvent[] = [...inventory.events];
+  const countSnapshot = source.kind === "count" ? stockBalances(inventory) : undefined;
   const projection = { ...state, inventory: { ...state.inventory, [state.companyId]: { ...inventory, events: staged } } };
   const effects: StockLine[] = [];
   const add = (accountId: string, signed: number) => {
@@ -63,7 +67,7 @@ export function planGroup(state: Trial, book: CompanyCommercialBook, source: Gro
   };
   const stock = (input: StockInput, index: number) => {
     const id = eventIds[index];
-    const plan = planStock(projection, input, date, ref, id, rateBps);
+    const plan = planStock(projection, input, date, ref, id, rateBps, undefined, countSnapshot);
     staged.push({ ...plan, id, postedAt: "", originalId: input.originalId });
     effects.push(...plan.effects);
     return { id, plan };
