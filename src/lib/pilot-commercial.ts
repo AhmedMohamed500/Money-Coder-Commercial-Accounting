@@ -5,6 +5,7 @@ import type { commercialRequest } from "@/application/pilot/commercial-contracts
 import { commercialBook, commercialEntry, runCommercialAction } from "@/application/public-trial/commercial";
 import type { CommercialDocument, CompanyCommercialBook, PartyKind } from "@/application/public-trial/commercial-types";
 import { emptyTrial, TrialError, type Trial } from "@/application/public-trial/ledger";
+import { inventoryBook, type InventoryBook, type StockEvent } from "@/application/public-trial/inventory";
 import type { Account } from "@/domain/demo/types";
 import { db } from "./db";
 import { writeAudit } from "./audit";
@@ -14,6 +15,7 @@ import { pilotCapabilities, PilotError } from "./pilot-access";
 type Tx = Prisma.TransactionClient;
 type Payload = z.infer<typeof commercialRequest>;
 type Scope = { organizationId: string; actorUserId: string; request?: Request };
+type OrderActors = Record<string, { author: string; reviewer?: string }>;
 const day = (date: Date) => date.toISOString().slice(0, 10);
 const date = (value: string) => new Date(`${value}T00:00:00.000Z`);
 const storedStatus = { DRAFT: "DRAFT", SUBMITTED: "PENDING_APPROVAL", APPROVED: "APPROVED", REJECTED: "DRAFT", POSTED: "POSTED" } as const;
@@ -38,9 +40,9 @@ export async function loadCommercialPilot(tx: Tx, organizationId: string, name: 
     tx.pilotBook.findUnique({ where: { organizationId }, include: { periods: { orderBy: { startsAt: "asc" } }, accounts: true } }),
     tx.pilotCommercialBook.findUnique({ where: { organizationId }, include: { parties: { orderBy: { name: "asc" } }, documents: { where: { archivedAt: null },
       orderBy: [{ date: "asc" }, { id: "asc" }], include: { items: { orderBy: { position: "asc" } }, allocations: true },
-    } } }),
+    }, inventory: { include: { events: { orderBy: { sequence: "asc" }, take: 501 } } } } }),
   ]);
-  const result = { state: emptyTrial(), pilot, mine: new Map<string, { createdById: string; reviewedById: string | null; status: PilotJournalStatus }>() };
+  const result = { state: emptyTrial(), pilot, orderActors: {} as OrderActors, mine: new Map<string, { createdById: string; reviewedById: string | null; status: PilotJournalStatus }>() };
   if (!pilot) return result;
   if (pilot.currency !== "EGP") return fail("COMMERCIAL_EGP_ONLY", 422);
   const { state } = result;
@@ -50,19 +52,29 @@ export async function loadCommercialPilot(tx: Tx, organizationId: string, name: 
   state.companyId = organizationId;
   state.companies = [{ id: organizationId, name, activity: "", year: latest.getUTCFullYear(), openingDate: day(opening), currency: "EGP" }];
   state.financialPeriods = pilot.periods.map(item => ({ id: item.id, organizationId, name: item.name, startsAt: day(item.startsAt), endsAt: day(item.endsAt), status: item.closedAt ? "CLOSED" : "OPEN", reopeningRequiresApproval: true }));
+  state.history = pilot.periods.flatMap(item => item.closedAt ? [
+    { id: item.id, organizationId, entryId: item.id, action: "PERIOD_CLOSED", at: item.closedAt.toISOString() },
+  ] : []);
   state.accounts = pilot.accounts.map(item => ({ id: item.id, organizationId, code: item.code, name: item.name, type: item.class,
     normalBalance: item.normalSide, contra: false, statementGroup: groups[item.class], statementSign: 1, level: 0,
     parentId: item.parentId ?? undefined, active: item.active, postingAllowed: item.postable, openingBalanceMinor: 0 } satisfies Account));
   if (!stored) return result;
+  if (stored.inventory) {
+    if (stored.inventory.events.length > 500) return fail("STOCK_RANGE", 422);
+    const catalog = stored.inventory.catalog as unknown as Omit<InventoryBook, "events">;
+    state.inventory = { [organizationId]: { ...catalog, events: stored.inventory.events.map(row => row.evidence as unknown as StockEvent) } };
+    result.orderActors = stored.inventory.orderActors as unknown as OrderActors;
+  }
   const accounts = stored.accounts as CompanyCommercialBook["accounts"];
   if (Object.values(accounts).some(id => !state.accounts.some(account => account.id === id))) return fail("COMMERCIAL_SETUP");
   const ids = stored.documents.map(item => item.journalId);
+  const stock = inventoryBook(state);
+  const control = new Set([...Object.values(accounts), ...(stock ? [stock.accounts.stock, ...stock.items.map(item => item.inventoryAccountId)] : [])]);
   const raw = await tx.pilotJournal.findMany({ where: { organizationId, OR: [{ id: { in: ids } },
-    { status: "POSTED", lines: { some: { accountId: { in: Object.values(accounts) } } } }] },
+    { status: "POSTED", lines: { some: { accountId: { in: [...control] } } } }] },
     include: { lines: { orderBy: { position: "asc" } } }, take: 5001 });
   if (raw.length > 5000) return fail("COMMERCIAL_RANGE", 422);
   const linked = new Set(ids);
-  const control = new Set(Object.values(accounts));
   state.journals = raw.map(item => {
     const commercial = linked.has(item.id);
     if (commercial) result.mine.set(item.id, { status: item.status, reviewedById: item.reviewedById, createdById: item.createdById });
@@ -77,7 +89,7 @@ export async function loadCommercialPilot(tx: Tx, organizationId: string, name: 
     parties: stored.parties.map(item => ({ id: item.id, kind: item.kind as PartyKind, name: item.name, termsDays: item.termsDays ?? undefined,
       creditLimitMinor: item.creditLimitMinor === null ? undefined : minor(item.creditLimitMinor) })),
     documents: stored.documents.map(item => {
-      const details = item.taxDetails as Pick<CommercialDocument, "tax" | "treasury" | "side" | "withheldMinor" | "settlementRateBps" | "allocations">;
+      const details = item.taxDetails as Pick<CommercialDocument, "tax" | "treasury" | "side" | "withheldMinor" | "settlementRateBps" | "allocations" | "stock">;
       return { ...details, id: item.id, journalId: item.journalId, kind: item.kind as CommercialDocument["kind"], reference: item.reference, date: day(item.date),
         dueDate: item.dueDate ? day(item.dueDate) : undefined, partyId: item.partyId ?? undefined, invoiceId: item.sourceInvoiceId ?? undefined,
         advanceId: item.advanceId ?? undefined, reversalOfId: item.reversalOfId ?? undefined,
@@ -92,8 +104,9 @@ export async function loadCommercialPilot(tx: Tx, organizationId: string, name: 
 export async function readCommercialPilot(userId: string, organizationId: string) {
   return db.$transaction(async tx => {
     const { organization, ...grants } = await pilotCapabilities(tx, userId, organizationId);
-    const { state, pilot, mine } = await loadCommercialPilot(tx, organizationId, organization.tradeName || organization.legalName);
-    return { state, ready: Boolean(pilot), grants, authored: [...mine].filter(([, row]) => row.createdById === userId).map(([id]) => id) };
+    const { state, pilot, mine, orderActors } = await loadCommercialPilot(tx, organizationId, organization.tradeName || organization.legalName);
+    return { state, ready: Boolean(pilot), grants, authored: [...mine].filter(([, row]) => row.createdById === userId).map(([id]) => id),
+      authoredOrders: Object.keys(orderActors).filter(id => orderActors[id].author === userId) };
   }, { isolationLevel: "RepeatableRead", timeout: 15_000 });
 }
 
@@ -107,8 +120,8 @@ async function persistDocument(tx: Tx, scope: Scope, state: Trial, id: string) {
     description: journal.memo, date: date(journal.date), periodId: journal.periodId!, reversalOfId: reversalJournalId } });
   await tx.pilotJournalLine.createMany({ data: journal.lines.map((line, index) => ({ organizationId, journalId: journal.id, accountId: line.accountId,
     position: index + 1, debitMinor: BigInt(line.debitMinor), creditMinor: BigInt(line.creditMinor) })) });
-  const { tax, treasury, side, withheldMinor, settlementRateBps } = document;
-  const taxDetails = { tax, treasury, side, withheldMinor, settlementRateBps, ...(document.allocations?.length === 0 ? { allocations: [] } : {}) };
+  const { tax, treasury, side, withheldMinor, settlementRateBps, stock } = document;
+  const taxDetails = { tax, treasury, side, withheldMinor, settlementRateBps, stock, ...(document.allocations?.length === 0 ? { allocations: [] } : {}) };
   await tx.pilotCommercialDocument.create({ data: { id, organizationId, journalId: journal.id, kind: document.kind, reference: document.reference,
     referenceKey: `${document.kind}:${["purchase", "purchase-return"].includes(document.kind) ? document.partyId : ""}:${document.reference.toLocaleLowerCase()}`,
     date: date(document.date), dueDate: document.dueDate ? date(document.dueDate) : null, partyId: document.partyId, sourceInvoiceId: document.invoiceId,
@@ -131,8 +144,9 @@ export async function executeCommercialPilot(scope: Scope, payload: Payload) {
     return await db.$transaction(async tx => {
       await lockPilotCompany(tx, organizationId);
       const grants = await pilotCapabilities(tx, actorUserId, organizationId);
-      const controlAction = ["initialize", "upgrade", "tax", "settlement-tax", "post"].includes(action);
-      const reviewAction = action === "approve" || action === "return";
+      const step = action === "stock-transition" ? command.step : action;
+      const controlAction = ["initialize", "upgrade", "tax", "settlement-tax", "post", "stock-setup", "stock-warehouse", "stock-active"].includes(step);
+      const reviewAction = step === "approve" || step === "return";
       if ((controlAction && !grants.control) || (reviewAction && !grants.review) || (!controlAction && !reviewAction && !grants.draft)) return fail("FORBIDDEN", 403);
       const requestKey = { organizationId_actorId_requestId: { organizationId, actorId: actorUserId, requestId } };
       const previous = await tx.pilotCommercialRequest.findUnique({ where: requestKey });
@@ -140,25 +154,34 @@ export async function executeCommercialPilot(scope: Scope, payload: Payload) {
         if (previous.commandHash !== commandHash) return fail("IDEMPOTENCY_CONFLICT");
         return { id: previous.responseId, replay: true };
       }
-      const { state, pilot, mine } = await loadCommercialPilot(tx, organizationId, grants.organization.tradeName || grants.organization.legalName);
+      const { state, pilot, mine, orderActors } = await loadCommercialPilot(tx, organizationId, grants.organization.tradeName || grants.organization.legalName);
       if (!pilot) return fail("BOOK_REQUIRED");
-      const before = "version" in command ? commercialBook(state)?.documents.find(item => item.id === command.id) : undefined;
+      const before = "version" in command && action !== "stock-transition" ? commercialBook(state)?.documents.find(item => item.id === command.id) : undefined;
       const journalActor = before ? mine.get(before.journalId) : undefined;
-      if ("version" in command && !journalActor) return fail("NOT_FOUND", 404);
+      if ("version" in command && action !== "stock-transition" && !journalActor) return fail("NOT_FOUND", 404);
       if (journalActor) {
         if ((action === "submit" || action === "discard") && journalActor.createdById !== actorUserId) return fail("FORBIDDEN", 403);
         if (reviewAction && journalActor.createdById === actorUserId) return fail("SELF_APPROVAL", 403);
         if (action === "post" && (!journalActor.reviewedById || journalActor.reviewedById === journalActor.createdById)) return fail("APPROVAL_REQUIRED");
       }
+      if (action === "stock-transition") {
+        const actors = orderActors[command.id] ?? fail("NOT_FOUND", 404);
+        if (step === "submit" && actors.author !== actorUserId) return fail("FORBIDDEN", 403);
+        if (reviewAction && actors.author === actorUserId) return fail("SELF_APPROVAL", 403);
+        if (step === "post" && (!actors.reviewer || actors.reviewer === actors.author)) return fail("APPROVAL_REQUIRED");
+        if (step === "approve") actors.reviewer = actorUserId;
+        if (step === "return") delete actors.reviewer;
+      }
       const previousAccounts = new Set(state.accounts.map(item => item.id));
+      const previousEventCount = inventoryBook(state)?.events.length ?? 0;
       const id = runCommercialAction(state, command);
       const book = commercialBook(state)!;
       let journalId = before?.journalId;
-      if (action === "initialize" || action === "upgrade") {
+      if (action === "initialize" || action === "upgrade" || action === "stock-setup") {
         const added = state.accounts.filter(item => !previousAccounts.has(item.id));
         if (added.length) await tx.pilotAccount.createMany({ data: added.map(item => ({ id: item.id, organizationId, code: item.code,
           name: item.name, class: item.type, normalSide: item.normalBalance, postable: item.postingAllowed, active: item.active })) });
-        await tx.pilotCommercialBook.upsert({ where: { organizationId }, create: { organizationId, accounts: book.accounts, rateBps: book.rateBps }, update: { accounts: book.accounts } });
+        if (action !== "stock-setup") await tx.pilotCommercialBook.upsert({ where: { organizationId }, create: { organizationId, accounts: book.accounts, rateBps: book.rateBps }, update: { accounts: book.accounts } });
       } else if (action === "tax" || action === "settlement-tax") {
         await tx.pilotCommercialBook.update({ where: { organizationId }, data: { rateBps: book.rateBps, receiptBps: book.settlementTax?.receiptBps, paymentBps: book.settlementTax?.paymentBps } });
       } else if (action === "add-party" || action === "party-terms") {
@@ -166,8 +189,10 @@ export async function executeCommercialPilot(scope: Scope, payload: Payload) {
         const terms = { termsDays: item.termsDays ?? null, creditLimitMinor: item.creditLimitMinor === undefined ? null : BigInt(item.creditLimitMinor) };
         await tx.pilotCommercialParty.upsert({ where: docKey(organizationId, id), create: { organizationId, id, kind: item.kind, name: item.name,
           nameKey: item.name.toLocaleLowerCase(), ...terms }, update: terms });
-      } else if (action === "create") {
+      } else if (action === "create" || action === "stock-invoice" || (action === "stock-order" && book.documents.some(item => item.id === id))) {
         journalId = await persistDocument(tx, scope, state, id);
+      } else if (action === "stock-order") {
+        orderActors[id] = { author: actorUserId };
       } else if (before && journalId) {
         if (action === "discard") {
           if (journalActor?.status !== "REJECTED") await tx.pilotJournal.update({ where: docKey(organizationId, journalId), data: { status: "REJECTED", version: { increment: 1 } } });
@@ -180,8 +205,18 @@ export async function executeCommercialPilot(scope: Scope, payload: Payload) {
             ...(action === "post" ? { postedById: actorUserId, postedAt: new Date() } : {}) } });
         }
       }
+      const inventory = inventoryBook(state);
+      if (inventory && (action.startsWith("stock-") || inventory.events.length !== previousEventCount)) {
+        const { events, ...catalog } = inventory;
+        const json = JSON.parse(JSON.stringify(catalog));
+        await tx.pilotInventoryBook.upsert({ where: { organizationId },
+          create: { organizationId, catalog: json, orderActors }, update: { catalog: json, orderActors } });
+        const event = events[previousEventCount];
+        if (event) await tx.pilotStockEvent.create({ data: { organizationId, id: event.id, sequence: previousEventCount + 1,
+          date: date(event.date), commercialId: event.journalId ? event.id : undefined, evidence: JSON.parse(JSON.stringify(event)) } });
+      }
       await writeAudit({ ...scope, client: tx, action: `COMMERCIAL_${action.toUpperCase().replaceAll("-", "_")}`,
-        entityType: journalId ? "PilotCommercialDocument" : action.includes("party") ? "PilotCommercialParty" : "PilotCommercialBook",
+        entityType: journalId ? "PilotCommercialDocument" : action.startsWith("stock-") ? "PilotInventoryBook" : action.includes("party") ? "PilotCommercialParty" : "PilotCommercialBook",
         entityId: id || organizationId, metadata: journalId ? { journalId } : undefined });
       await tx.pilotCommercialRequest.create({ data: { organizationId, actorId: actorUserId, requestId, commandHash, responseId: id } });
       return { id, replay: false };

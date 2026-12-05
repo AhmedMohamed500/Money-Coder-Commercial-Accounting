@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { readCommercialPilot } from "@/lib/pilot-commercial";
 import { CommercialWorkspace, type CommercialDispatch } from "./public-trial/commercial-workspace";
+import { InventoryWorkspace } from "./public-trial/inventory-workspace";
 import { localized, messages } from "./public-trial/labels";
 import "./pilot-commercial.css";
 
@@ -17,6 +18,7 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [professional, setProfessional] = useState(false);
+  const [inventory, setInventory] = useState(false);
   const pending = useRef(new Map<string, string>());
   const locked = useRef(false);
   const t = (ar: string, en: string) => english ? en : ar;
@@ -59,6 +61,8 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
   return <section className="pilot-commercial" lang={english ? "en" : "ar"} dir={english ? "ltr" : "rtl"}>
     <header className="trial-card"><h1>{t("الفواتير والدفتر التجاري", "Invoices & commercial books")}</h1>
       <div className="trial-actions">
+        <button type="button" className="trial-secondary" aria-pressed={!inventory} onClick={() => setInventory(false)}>{t("الدفتر التجاري", "Commercial workspace")}</button>
+        <button type="button" className="trial-secondary" aria-pressed={inventory} onClick={() => setInventory(true)}>{t("المخزون والتكاليف", "Inventory and costs")}</button>
         <Link className="trial-secondary" href={`${root}?lang=${english ? "en" : "ar"}`}>{t("الأستاذ والتقارير", "Ledger and reports")}</Link>
         <Link className="trial-secondary" href={`${root}/commercial?lang=${english ? "ar" : "en"}${focusDocument ? `&document=${focusDocument}` : ""}`}>{english ? "العربية" : "English"}</Link>
         <button type="button" className="trial-secondary" aria-pressed={!professional} onClick={() => setProfessional(false)}>{t("الوضع المبسط", "Guided mode")}</button>
@@ -69,7 +73,10 @@ export function PilotCommercialWorkspace({ initial, id, english, focusDocument }
       <p>{t("أضف طرفًا، ثم احفظ الفاتورة لعرض القيد. مستخدم آخر مخوّل يعتمد المستند، وبعد الترحيل يظهر الرصيد في التقارير.", "Add a party, then save the invoice to preview its journal. An authorized second person approves it. Posting updates the reports.")}</p></aside>}
     {saved && <p role="status" className="v41-guide">{t("تم الحفظ في دفتر الشركة.", "Saved in the company ledger.")}</p>}
     {failure && <p role="alert" className="v41-error">{messages[failure] ? localized(t, messages[failure]) : t("تعذر تنفيذ العملية. حدّث البيانات وحاول مرة أخرى.", "The action could not finish. Refresh and retry.")}</p>}
-    {data.ready ? <CommercialWorkspace state={data.state} {...{t, busy, dispatch, focusDocument}} access={{ ...data.grants, authored: data.authored }}
+    {data.ready ? inventory ? <InventoryWorkspace state={data.state} {...{t, busy, dispatch, professional}}
+      access={{ ...data.grants, authored: data.authored, authoredOrders: data.authoredOrders }}
+      openJournal={journal => router.push(`${root}?journal=${journal}&lang=${english ? "en" : "ar"}`)}/>
+      : <CommercialWorkspace state={data.state} {...{t, busy, dispatch, focusDocument}} access={{ ...data.grants, authored: data.authored }}
       openJournal={journal => router.push(`${root}?journal=${journal}&lang=${english ? "en" : "ar"}`)}/>
       : <p>{localized(t, messages.BOOK_REQUIRED)}</p>}
   </section>;

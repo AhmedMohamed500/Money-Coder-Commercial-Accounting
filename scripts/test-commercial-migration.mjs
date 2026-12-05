@@ -10,7 +10,8 @@ const root = process.cwd();
 assert.ok(!(await readdir(root)).some(name => name === ".env" || (name.startsWith(".env.") && name !== ".env.example")));
 await mkdir(path.join(root, ".cache"), { recursive: true });
 const fixture = await mkdtemp(path.join(root, ".cache", "commercial-migration-"));
-const migration = "20261205010000_commercial_v41";
+const inventoryUpgrade = process.argv.includes("--v5");
+const migration = inventoryUpgrade ? "20261205020000_inventory_v5" : "20261205010000_commercial_v41";
 const host = Object.fromEntries(Object.entries(process.env).filter(([name]) => /^(?:PATH|PATHEXT|SYSTEMROOT|WINDIR|SYSTEMDRIVE|COMSPEC|USERPROFILE|HOME|TEMP|TMP|TMPDIR)$/i.test(name)));
 let postgres, db;
 
@@ -23,7 +24,8 @@ function migrate(schema, dsn) {
 }
 
 try {
-  await cp(path.join(root, "prisma"), path.join(fixture, "prisma"), { recursive: true, filter: source => path.basename(source) !== migration });
+  const pending = (name) => /^\d{14}_/.test(name) && name >= migration;
+  await cp(path.join(root, "prisma"), path.join(fixture, "prisma"), { recursive: true, filter: source => !pending(path.basename(source)) });
   postgres = await start({ host: "127.0.0.1", timeout: 0, prewarm: false, postgresOptions: process.platform === "win32" ? "-c unix_socket_directories=" : undefined,
     postgres: { version: "17", strategy: "prefer-download", cacheDir: process.env.CLIENT_STAGING_PG_CACHE ?? path.join(root, ".cache", "local-postgres") } });
   migrate(path.join(fixture, "prisma", "schema.prisma"), postgres.dsn);
@@ -38,6 +40,10 @@ try {
       book: { create: { currency: "EGP", openingDate: new Date("2026-01-01"), organization: { connect: { id: organizationId } } } } } });
     const debit = await tx.pilotAccount.create({ data: { organizationId, code: "100", name: "Synthetic cash", class: "ASSET", normalSide: "DEBIT" } });
     const credit = await tx.pilotAccount.create({ data: { organizationId, code: "300", name: "Synthetic capital", class: "EQUITY", normalSide: "CREDIT" } });
+    if (inventoryUpgrade) {
+      await tx.pilotCommercialBook.create({ data: { organizationId, rateBps: 800, accounts: { cash: debit.id } } });
+      await tx.pilotCommercialParty.create({ data: { organizationId, id: randomUUID(), kind: "supplier", name: "Legacy supplier", nameKey: "legacy supplier" } });
+    }
     const journal = await tx.pilotJournal.create({ data: { organizationId, periodId: period.id, reference: "PRE-V41-POSTED", date: new Date("2026-01-02"),
       description: "Existing synthetic posted journal", createdById: author.id } });
     await tx.pilotJournalLine.createMany({ data: [{ organizationId, journalId: journal.id, accountId: debit.id, position: 1, debitMinor: 1234, creditMinor: 0 },
@@ -46,13 +52,19 @@ try {
     await tx.pilotJournal.update({ where: { id: journal.id }, data: { status: "APPROVED", reviewedById: reviewer.id } });
     return tx.pilotJournal.update({ where: { id: journal.id }, data: { status: "POSTED", postedById: author.id, postedAt: new Date() }, include: { lines: { orderBy: { position: "asc" } } } });
   });
+  const before = inventoryUpgrade ? await db.pilotCommercialBook.findUniqueOrThrow({ where: { organizationId: existing.organizationId }, include: { parties: true } }) : null;
   migrate(path.join(root, "prisma", "schema.prisma"), postgres.dsn);
   const retained = await db.pilotJournal.findUniqueOrThrow({ where: { id: existing.id }, include: { lines: { orderBy: { position: "asc" } } } });
   assert.deepEqual(retained, existing);
-  assert.equal(await db.pilotCommercialBook.count(), 0);
+  assert.equal(await db.pilotCommercialBook.count(), inventoryUpgrade ? 1 : 0);
+  if (inventoryUpgrade) {
+    assert.deepEqual(await db.pilotCommercialBook.findUniqueOrThrow({ where: { organizationId: existing.organizationId }, include: { parties: true } }), before);
+    assert.equal(await db.pilotInventoryBook.count(), 0);
+    assert.equal(await db.pilotStockEvent.count(), 0);
+  }
   assert.equal(await db.pilotCommercialDocument.count(), 0);
   assert.equal(await db.organizationMembership.count({ where: { organizationId: existing.organizationId, role: "COMPANY_OWNER" } }), 1);
-  console.log("PASS: V4.1 applied after the Pilot migrations with an existing organization, membership, chart and posted journal; original 12.34 EGP remains unchanged");
+  console.log("PASS: " + (inventoryUpgrade ? "V5 adds inventory tables after V4.1 while preserving the existing commercial book, supplier" : "V4.1 applied after the Pilot migrations with an existing organization, membership, chart") + " and the original posted journal for 12.34 EGP");
 } finally {
   await db?.$disconnect();
   await postgres?.stop({ force: true });

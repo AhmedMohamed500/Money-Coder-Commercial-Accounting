@@ -42,6 +42,7 @@ export default function Landing() {
           <p>منصة محاسبية تساعدك على تنظيم معاملاتك اليومية وإدارة حساباتك وفهم نتائج أعمالك من خلال تقارير مالية تفاعلية وتجربة استخدام واضحة.</p>
           <div className="v3-hero-actions">
             <a className="v3-btn v3-btn-primary" href="/trial">ابدأ مجانًا الآن <ArrowLeft aria-hidden/></a>
+            <a className="v3-btn v3-btn-outline" href="/trial#inventory">جرّب المخزون والتكاليف</a>
             <a className="v3-btn v3-btn-outline" href="#how"><Play aria-hidden/> شاهد كيف يعمل النظام</a>
           </div>
           <ul className="v3-hero-values"><li><Check aria-hidden/> تجربة مجانية بدون بطاقة</li><li><Check aria-hidden/> إعداد موجّه خطوة بخطوة</li><li><Check aria-hidden/> تقارير من القيود المرحّلة</li></ul>

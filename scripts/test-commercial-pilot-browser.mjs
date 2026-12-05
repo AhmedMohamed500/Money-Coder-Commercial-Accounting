@@ -110,6 +110,34 @@ export async function runCommercialPilotBrowser({ app, company, staff, companyId
     assert.equal(financial.status(), 200);
     const position = (await financial.json()).report.summary;
     assert.equal(position.reconciled, true);
+    await owner.getByRole("button", { name: "Inventory and costs", exact: true }).click();
+    await viaForm(owner, "Enable inventory");
+    await owner.getByRole("button", { name: "Items and warehouses", exact: true }).click();
+    await owner.getByLabel("Item name", { exact: true }).fill("Synthetic stock");
+    const itemId = await viaForm(owner, "Save item");
+    await owner.getByLabel("Warehouse code", { exact: true }).fill("MAIN");
+    await owner.getByLabel("Warehouse name", { exact: true }).fill("Synthetic warehouse");
+    const warehouseId = await viaForm(owner, "Add warehouse");
+    const received = await command(owner, { action: "stock-invoice", date: "2026-02-01", reference: "V5-PURCHASE", partyId: supplier,
+      input: { kind: "purchase", itemId, warehouseId, quantity: "10", unitPrice: "50" } });
+    await owner.reload();
+    await owner.getByRole("button", { name: "Inventory and costs", exact: true }).click();
+    await owner.getByRole("button", { name: "Operations and review", exact: true }).click();
+    await owner.getByRole("button", { name: "V5-PURCHASE", exact: true }).click();
+    await viaForm(owner, "Submit for review");
+    await command(reviewer, { action: "approve", id: received.id, version: 2 });
+    await owner.reload();
+    await owner.getByRole("button", { name: "Inventory and costs", exact: true }).click();
+    await owner.getByRole("button", { name: "Operations and review", exact: true }).click();
+    await owner.getByRole("button", { name: "V5-PURCHASE", exact: true }).click();
+    await viaForm(owner, "Post movement");
+    await owner.getByRole("button", { name: "Reports and controls", exact: true }).click();
+    await owner.locator(".v5-inventory select[name=report]").selectOption("reconciliation");
+    const stockReconciliation = owner.getByRole("table", { name: "Inventory-to-ledger reconciliation", exact: true });
+    await stockReconciliation.waitFor();
+    assert.match(await stockReconciliation.innerText(), /500\.00\s+500\.00\s+0\.00/);
+    await owner.screenshot({ path: path.join(output, "pilot-v5-inventory-reconciliation.png"), fullPage: true });
+    console.log("PASS: V5 stock catalog, warehouse, invoice, independent approval, receipt posting, and ledger reconciliation in the persistent workspace");
     assert.deepEqual(errors, []);
     assert.deepEqual(externalRequests, []);
     await writeFile(path.join(output, "persistent-browser.json"), JSON.stringify({ receivable: "90.00", payable: "35.00", postedReversal: true,

@@ -3,6 +3,7 @@ import type { AccountClass, FinancialStatementGroup, NormalBalance } from "@/dom
 import type { Account, JournalEntry, LedgerState, TrialAccountRole } from "@/domain/demo/types";
 import type { GuidedPreferences } from "./guidance";
 import type { CompanyCommercialBook } from "./commercial-types";
+import type { InventoryBook } from "./inventory";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -14,6 +15,7 @@ export type Trial = LedgerState & {
   acknowledgements: { organizationId: string; entryId: string; rule: string; revision: number }[];
   guided?: GuidedPreferences;
   commercial?: Record<string, CompanyCommercialBook>;
+  inventory?: Record<string, InventoryBook>;
 };
 export const emptyTrial = (): Trial => ({ version: 1, revision: 0, companyId: "", locale: "ar", companies: [], documents: [], history: [], acknowledgements: [], accounts: [], financialPeriods: [], journals: [] });
 export const classes = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"] as const;
@@ -187,7 +189,7 @@ export function closePeriod(state: Trial, periodId: string) {
   if (period.status === "CLOSED" || state.journals.some(entry => entry.periodId === period.id && ["PENDING_APPROVAL", "APPROVED"].includes(entry.status))) fail("CLOSE_PENDING");
   period.status = "CLOSED";
   period.lockedAt = now();
-  event(state, period.organizationId, "PERIOD_CLOSED");
+  event(state, period.organizationId, "PERIOD_CLOSED", period.id);
 }
 export function addDocument(state: Trial, kind: AttachmentKind) {
   const organizationId = company(state).id;

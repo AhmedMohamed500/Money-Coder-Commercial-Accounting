@@ -3,6 +3,7 @@ import type { AccountClass } from "@/domain/accounting/types";
 import type { JournalEntry } from "@/domain/demo/types";
 import { activeCompany, decimal, normal, parseAmount, saveAccount, saveDraft, transition, TrialError, type JournalAction, type Trial } from "./ledger";
 import { commercialKinds, type CommercialAccount, type CommercialAction, type CommercialDocument, type CompanyCommercialBook, type DocumentInput, type InvoiceFormLine, type PartyKind, type TaxTreatment } from "./commercial-types";
+import { addInventoryItem, addWarehouse, appendStock, makeQuantityOrder, planStock, requireInventory, setupInventory, stockLocation, transitionStockOrder, verifyStockPlan } from "./inventory";
 
 const maxMinor = 10_000_000_000;
 const plans: Record<CommercialAccount, [AccountClass, string]> = {
@@ -185,9 +186,12 @@ function application(state: Trial, document: CommercialDocument) {
     return { partyId: target.partyId, taxMinor: 0, appliedMinor: document.netMinor };
   }
   const priorReturns = applied.filter(returnKind);
+  if (target.stock && !document.stock) fail("STOCK_RETURN_REQUIRED");
   const netReturned = sum(priorReturns.map(item => item.netMinor));
   if (netReturned + document.netMinor > target.netMinor) fail("COMMERCIAL_ALLOCATION");
-  const taxMinor = roundedRatio(netReturned + document.netMinor, target.taxMinor, target.netMinor) - sum(priorReturns.map(item => item.taxMinor));
+  const returnedTax = sum(priorReturns.map(item => item.taxMinor));
+  const taxMinor = document.stock?.tax ?? (roundedRatio(netReturned + document.netMinor, target.taxMinor, target.netMinor) - returnedTax);
+  if (taxMinor + returnedTax > target.taxMinor || (netReturned + document.netMinor === target.netMinor && taxMinor + returnedTax !== target.taxMinor)) fail("COMMERCIAL_ALLOCATION");
   return { partyId: target.partyId, taxMinor, appliedMinor: Math.min(available, document.netMinor + taxMinor) };
 }
 
@@ -200,7 +204,18 @@ export function journalEffects(book: CompanyCommercialBook, document: Commercial
   const total = gross(document), remainder = total - allocated;
   const treasury = document.treasury ?? "cash";
   const withheld = document.withheldMinor ?? 0;
+  if (document.stock) {
+    const stock = document.stock;
+    const control: Effect[] = [];
+    if (document.kind === "purchase") control.push(line("inputTax", stock.input.recoverable === false ? 0 : tax, 0), line("payable", 0, total));
+    if (document.kind === "sale") control.push(line("receivable", total, 0), line("outputTax", 0, tax));
+    if (document.kind === "sales-credit") control.push(line("outputTax", tax, 0), line("receivable", 0, allocated), line(treasury, 0, remainder));
+    if (document.kind === "purchase-return") control.push(line("payable", allocated, 0), line(treasury, remainder, 0),
+      line("inputTax", 0, stock.input.recoverable === false ? 0 : tax));
+    return [...stock.effects, ...control].filter(item => item.debitMinor || item.creditMinor);
+  }
   const effects: Record<CommercialDocument["kind"], () => Effect[]> = {
+    "stock-movement": () => fail("STOCK_SOURCE"),
     sale: () => [line("receivable", total, 0), line("sales", 0, net), line("outputTax", 0, tax)],
     purchase: () => [line("purchases", net, 0), line("inputTax", tax, 0), line("payable", 0, total)],
     "sales-credit": () => [line("sales", net, 0), line("outputTax", tax, 0), line("receivable", 0, allocated), line(treasury, 0, remainder)],
@@ -290,6 +305,12 @@ export function createCommercialDocument(state: Trial, input: DocumentInput) {
     document.withheldMinor = roundedRatio(document.netMinor, document.settlementRateBps, 10000);
   }
   const supplierReference = input.kind === "purchase" || input.kind === "purchase-return";
+  storeCommercialDraft(state, book, document, supplierReference);
+  return document;
+}
+
+function storeCommercialDraft(state: Trial, book: CompanyCommercialBook, document: CommercialDocument, supplierReference: boolean) {
+  const { reference } = document;
   if (book.documents.some(item => item.kind === document.kind && item.reference.toLocaleLowerCase() === reference.toLocaleLowerCase() && (!supplierReference || item.partyId === document.partyId))) fail("COMMERCIAL_REFERENCE");
   const entry = saveDraft(state, {
     source: "COMMERCIAL", date: document.date, reference: "CM-" + document.id, memo: reference,
@@ -297,14 +318,54 @@ export function createCommercialDocument(state: Trial, input: DocumentInput) {
   });
   document.journalId = entry.id;
   book.documents.push(document);
-  return document;
+}
+
+export function createStockDocument(state: Trial, command: Extract<CommercialAction, { action: "stock-invoice" | "stock-order" }>) {
+  const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
+  const { input, date, reference } = command;
+  const id = crypto.randomUUID();
+  if (book.documents.length >= 500) fail("COMMERCIAL_FIELDS");
+  const stock = planStock(state, input, date, reference, id, book.rateBps);
+  const priced = input.kind === "sale" || input.kind === "purchase";
+  const returning = input.kind === "sales-credit" || input.kind === "purchase-return";
+  if ((priced || returning) !== (command.action === "stock-invoice")) fail("STOCK_SOURCE");
+  if (!priced && !returning && !stock.effects.length) {
+    makeQuantityOrder(state, id, stock);
+    return id;
+  }
+  const document: CommercialDocument = { id, journalId: "", kind: "stock-movement", date, reference: stock.reference,
+    netMinor: stock.net || stock.cost, taxMinor: stock.tax, appliedMinor: 0, stock };
+  if (command.action === "stock-invoice") {
+    if (input.kind === "sale" || input.kind === "purchase") {
+      document.kind = input.kind;
+      const party = book.parties.find(item => item.id === command.partyId && item.kind === (input.kind === "sale" ? "customer" : "supplier")) ?? fail("COMMERCIAL_TARGET");
+      const dueDate = command.dueDate || defaultCommercialDue(date, party.termsDays ?? 0);
+      if (!validDate(dueDate) || dueDate < date) fail("COMMERCIAL_TARGET");
+      document.partyId = party.id;
+      document.dueDate = dueDate;
+      const item = requireInventory(state).items.find(item => item.id === input.itemId)!;
+      document.tax = { rateBps: book.rateBps, treatment: item.tax };
+      assertCredit(state, document);
+    } else if (input.kind === "sales-credit" || input.kind === "purchase-return") {
+      document.kind = input.kind;
+      document.invoiceId = input.originalId;
+      document.treasury = command.treasury ?? "cash";
+      const original = requireInventory(state).events.find(event => event.id === input.originalId)!;
+      stock.input = { ...stock.input, recoverable: original.input.recoverable };
+      Object.assign(document, application(state, document));
+    }
+  }
+  storeCommercialDraft(state, book, document, document.kind === "purchase" || document.kind === "purchase-return");
+  return id;
 }
 
 export function advanceCommercial(state: Trial, id: string, action: JournalAction) {
   const book = commercialBook(state) ?? fail("COMMERCIAL_SETUP");
   const document = book.documents.find(item => item.id === id) ?? fail("COMMERCIAL_TARGET");
   const entry = commercialEntry(state, document) ?? fail("COMMERCIAL_TARGET");
+  if (document.stock && entry.status === "POSTED") fail("STATUS");
   if (action !== "return") {
+    if (document.stock) verifyStockPlan(state, document.stock, id, document.tax?.rateBps ?? book.rateBps);
     if (!matchesCommercialJournal(book, document, entry)) fail("COMMERCIAL_MISMATCH");
     assertCredit(state, document);
     if (document.reversalOfId) reversalSource(state, document);
@@ -316,6 +377,7 @@ export function advanceCommercial(state: Trial, id: string, action: JournalActio
     }
   }
   transition(state, entry.id, action, "commercial");
+  if (action === "post" && document.stock) appendStock(state, id, document.stock, entry.id);
 }
 
 export function discardCommercialDraft(state: Trial, id: string) {
@@ -406,6 +468,16 @@ export function commercialFindings(state: Trial, through: string) {
 
 export function runCommercialAction(state: Trial, command: CommercialAction) {
   switch (command.action) {
+    case "stock-setup":
+      if (!commercialBook(state)) fail("COMMERCIAL_SETUP");
+      setupInventory(state, command.method);
+      break;
+    case "stock-item": return addInventoryItem(state, command.item, commercialBook(state)?.accounts.sales ?? "");
+    case "stock-warehouse": return addWarehouse(state, command.code, command.name, command.location);
+    case "stock-active": stockLocation(state, command.target, command.id, command.active); return command.id;
+    case "stock-order":
+    case "stock-invoice": return createStockDocument(state, command);
+    case "stock-transition": return transitionStockOrder(state, command);
     case "initialize": initializeCommercial(state); break;
     case "upgrade": upgradeCommercial(state); break;
     case "add-party": return addCommercialParty(state, command.kind, command.name).id;

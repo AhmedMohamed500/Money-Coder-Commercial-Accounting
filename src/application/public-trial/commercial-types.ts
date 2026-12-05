@@ -1,3 +1,5 @@
+import type { StockCommand, StockInput, StockPlan } from "./inventory";
+
 export const commercialKinds = ["sale", "purchase", "sales-credit", "purchase-return", "receipt", "payment", "transfer", "opening-receivable", "opening-payable", "customer-advance", "supplier-advance", "apply-advance", "reversal"] as const;
 export type CommercialKind = typeof commercialKinds[number];
 export type PartyKind = "customer" | "supplier";
@@ -12,7 +14,7 @@ export type InvoiceLine = { description: string; units: number; priceMinor: numb
 export type CommercialDocument = {
   id: string;
   journalId: string;
-  kind: CommercialKind;
+  kind: CommercialKind | "stock-movement";
   reference: string;
   date: string;
   partyId?: string;
@@ -31,6 +33,7 @@ export type CommercialDocument = {
   side?: PartyKind;
   withheldMinor?: number;
   settlementRateBps?: number;
+  stock?: StockPlan;
 };
 export type CompanyCommercialBook = {
   version: 1;
@@ -55,6 +58,8 @@ export type DocumentInput =
   | (Header & { kind: "reversal"; reversalOfId: string });
 
 export type CommercialAction =
+  | StockCommand
+  | { action: "stock-invoice"; input: StockInput; date: string; reference: string; partyId?: string; dueDate?: string; treasury?: Treasury }
   | { action: "initialize" | "upgrade" }
   | { action: "add-party"; kind: PartyKind; name: string }
   | { action: "party-terms"; id: string; termsDays: number; creditLimit: string }

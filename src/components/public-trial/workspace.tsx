@@ -7,6 +7,8 @@ import { activities, milestones, projection, type ExperienceMode, type Pair, typ
 import { activeCompany, createCompany, decimal, draftReversal, emptyTrial, findings, saveDraft, selectCompany, transition, TrialError, type EditableLine, type Trial } from "@/application/public-trial/ledger";
 import { createGuidedCompany, operations } from "@/application/public-trial/operations";
 import { createOrangeExampleCompany } from "@/application/public-trial/orange-example-company";
+import { createInventoryExample } from "@/application/public-trial/inventory-example";
+import type { InventoryMethod } from "@/application/public-trial/inventory";
 import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
 import { commercialBook, commercialFindings, runCommercialAction } from "@/application/public-trial/commercial";
@@ -20,18 +22,20 @@ import { CompanyWizard, Journey, steps } from "./onboarding";
 import { Operations } from "./operations-center";
 import { localized, messages, statusNames, warning, type Translate } from "./labels";
 import { CommercialControls, CommercialWorkspace, type CommercialDispatch } from "./commercial-workspace";
+import { InventoryWorkspace } from "./inventory-workspace";
 
 const viewNames: Record<View, Pair> = {
   dashboard:["لوحة التحكم","Dashboard"], setup:["رحلة إعداد الشركة","Company setup journey"], companies:["الشركات","Companies"], settings:["إعدادات الشركة","Company settings"],
   accounts:["دليل الحسابات","Chart of accounts"], periods:["الفترات المالية","Financial periods"], opening:["الأرصدة الافتتاحية","Opening balances"],
   operations:["العمليات المالية","Financial operations"], commercial:["الفواتير والدفتر التجاري","Invoices & commercial books"], journal:["القيود اليومية","Journal entries"], review:["مراجعة القيود","Review queue"],
   posting:["الترحيل والعكس","Posting and reversals"], reports:["التقارير","Reports"], documents:["مستندات العيّنة","Sample documents"],
+  inventory:["المخزون والتكاليف","Inventory and costs"],
   guardian:["Guardian","Guardian"], activity:["سجل النشاط","Activity log"],
 };
 const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] = [
   {name:["نظرة عامة","Overview"],icon:LayoutDashboard,items:[["dashboard"],["setup"]]},
   {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"]]},
-  {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["commercial"],["journal"],["review"],["posting"]]},
+  {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["commercial"],["inventory"],["journal"],["review"],["posting"]]},
   {name:["التقارير","Reports"],icon:ChartNoAxesCombined,items:[["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
   {name:["الرقابة","Controls"],icon:ShieldCheck,items:[["documents"],["guardian"],["activity"]]},
 ];
@@ -40,6 +44,7 @@ const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
 type Destination={view:View;report?:ReportView;mode?:ExperienceMode};
 const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},commercial:{view:"commercial"},review:{view:"review"},
+  inventory:{view:"inventory"},
   posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
   "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
   "report-ledger":{view:"reports",report:"ledger"},"report-trial":{view:"reports",report:"trial"},
@@ -196,7 +201,8 @@ export function TrialWorkspace() {
   function startSample(){
     let firstAccount="";
     void apply(next=>{
-      if(landingDestination?.report||landingDestination?.view==="guardian")createOrangeExampleCompany(next);
+      if(landingDestination?.view==="inventory") createInventoryExample(next, "average");
+      else if(landingDestination?.report||landingDestination?.view==="guardian")createOrangeExampleCompany(next);
       else createCompany(next,{name:t("شركة النور التجريبية","Al Nour Example Company"),activity:t("خدمات افتراضية","Fictional services"),year:2026,openingDate:"2026-01-01",preset:true,quick:true});
       firstAccount=next.accounts.find(item=>item.organizationId===next.companyId&&item.postingAllowed)?.id??"";
     },()=>{
@@ -204,6 +210,11 @@ export function TrialWorkspace() {
       navigate(landingDestination?.view??"dashboard",landingDestination?.report);
       if(landingDestination?.report==="ledger")setAccount(firstAccount);
       setLandingDestination(undefined);
+    });
+  }
+  function startStockSample(method: InventoryMethod) {
+    void apply(next => createInventoryExample(next, method), () => {
+      setPeriod(""); setWizard(false); navigate("inventory"); setLandingDestination(undefined);
     });
   }
   const wizardForm=wizard&&<CompanyWizard draft={state.guided?.wizard} t={t} busy={busy}
@@ -244,7 +255,9 @@ export function TrialWorkspace() {
           :t("ابدأ من شركة مثال أو ابنِ شركتك خطوة بخطوة، وشوف الأرقام تتغيّر لما ترحّل.","Open an example company or build your own, then watch the numbers change when you post.")}</p></div>
       {!wizard&&<div className="trial-choices">
         <article className="trial-card"><BookOpen aria-hidden/><h2>{t("استكشف شركة مثال","Explore an example company")}</h2>
-          <p>{t("دليل حسابات جاهز مع قيد افتتاح وبيع ومصروف، وتقارير ناتجة عن الحركات دي.","A working chart, posted opening balances, a sale, an expense and their reports.")}</p>
+          <p>{landingDestination?.view === "inventory"
+            ? t("جرّب مشتريين وبيعًا ببيانات افتراضية، وشوف قيمة المخزون وتكلفة البيع ومطابقتها مع الأستاذ.","Explore two purchases and a sale with fictional data, then reconcile stock and its cost to the ledger.")
+            : t("دليل حسابات جاهز مع قيد افتتاح وبيع ومصروف، وتقارير ناتجة عن الحركات دي.","A working chart, posted opening balances, a sale, an expense and their reports.")}</p>
           <button disabled={busy} onClick={startSample}>{t("ابدأ تجربة سريعة","Start quick trial")}<ArrowLeft aria-hidden/></button></article>
         <article className="trial-card"><Building2 aria-hidden/><h2>{t("أنشئ شركة تجريبية","Create an example company")}</h2>
           <p>{t("اختار نشاط وسنة مالية، واتعلم تجهيز الحسابات والأرصدة خطوة بخطوة.","Choose an activity and financial year, then learn how to set up balances.")}</p>
@@ -300,6 +313,8 @@ export function TrialWorkspace() {
           {screen==="accounts"&&<Accounts key={company.id} {...{accounts,entries,busy,apply,t}} ledger={openLedger}/>}
           {screen==="operations"&&<Operations key={company.id} {...{state,accounts,t,busy,navigate}} selected={operation} choose={setOperation} context={setContext} save={addEntry}/>}
           {screen==="commercial"&&<CommercialWorkspace key={company.id+":"+commercialId} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial} focusDocument={commercialId}/>}
+          {screen==="inventory"&&<InventoryWorkspace key={company.id} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial}
+            professional={state.guided?.mode==="professional"} loadExample={startStockSample}/>}
           {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}
             save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} openCommercial={openCommercial} describe={describeLines}/>}
           {screen==="periods"&&<Periods {...{state,t,busy,apply}}/>}

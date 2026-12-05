@@ -435,6 +435,7 @@ model PilotCommercialBook {
   parties PilotCommercialParty[]
   documents PilotCommercialDocument[]
   requests PilotCommercialRequest[]
+  inventory PilotInventoryBook?
 }
 
 model PilotCommercialParty {
@@ -483,12 +484,36 @@ model PilotCommercialDocument {
   allocations PilotCommercialAllocation[] @relation("CommercialSettlement")
   settlements PilotCommercialAllocation[] @relation("CommercialInvoice")
   reviewTasks PilotCommercialReviewTask[]
+  stockEvent PilotStockEvent?
 
   @@id([organizationId, id])
   @@unique([organizationId, journalId])
   @@unique([organizationId, referenceKey])
   @@unique([organizationId, reversalOfId])
   @@index([organizationId, partyId, date])
+}
+
+model PilotInventoryBook {
+  organizationId String @id @db.Uuid
+  catalog        Json
+  orderActors    Json
+  commercial     PilotCommercialBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  events         PilotStockEvent[]
+}
+
+model PilotStockEvent {
+  organizationId String @db.Uuid
+  id             String @db.Uuid
+  sequence       Int
+  date           DateTime @db.Date
+  commercialId   String? @db.Uuid
+  evidence       Json
+  book           PilotInventoryBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict)
+  commercial     PilotCommercialDocument? @relation(fields: [organizationId, commercialId], references: [organizationId, id], onDelete: Restrict)
+
+  @@id([organizationId, id])
+  @@unique([organizationId, sequence])
+  @@unique([organizationId, commercialId])
 }
 
 model PilotCommercialItem {

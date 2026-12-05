@@ -5,12 +5,14 @@ import { commercialBook, commercialEntry, commercialFindings, commercialReport, 
 import { commercialKinds, type CommercialAction, type CommercialDocument, type CommercialKind, type CompanyCommercialBook, type DocumentInput,
   type InvoiceFormLine, type PartyKind, type TaxTreatment, type Treasury } from "@/application/public-trial/commercial-types";
 import { activeCompany, decimal, type JournalAction, type Trial } from "@/application/public-trial/ledger";
+import { inventoryBook, stockScale } from "@/application/public-trial/inventory";
 import { onForm, value } from "./editor";
 import { accountName } from "./guided-views";
 import { localized, statusNames, type Translate } from "./labels";
 import "./commercial-print.css";
 
 const titles = {
+  "stock-movement": ["تسوية مخزون", "Inventory adjustment"],
   sale: ["فاتورة مبيعات", "Sales invoice"], purchase: ["فاتورة مشتريات", "Purchase invoice"],
   "sales-credit": ["إشعار دائن / مرتجع بيع", "Sales credit note / return"], "purchase-return": ["مرتجع مشتريات", "Purchase return"],
   receipt: ["سند قبض", "Receipt voucher"], payment: ["سند صرف", "Payment voucher"], transfer: ["تحويل خزنة وبنك", "Cash / bank transfer"],
@@ -148,8 +150,9 @@ function DocumentForm({ state, book, t, busy, dispatch, defaultDate, saved }: Co
   const customer = ["sale", "receipt", "sales-credit", "opening-receivable", "customer-advance"].includes(kind) || (kind === "apply-advance" && book.documents.find(item => item.id === advanceId)?.kind === "customer-advance");
   const parties = book.parties.filter(party => party.kind === (customer ? "customer" : "supplier"));
   const posted = book.documents.filter(item => commercialEntry(state, item)?.status === "POSTED");
-  const targets = posted.filter(item => item.kind === (customer ? "sale" : "purchase") ||
-    ((voucher || kind === "apply-advance") && item.kind === (customer ? "opening-receivable" : "opening-payable")));
+  const returning = kind === "sales-credit" || kind === "purchase-return";
+  const targets = posted.filter(item => (!returning || !item.stock) && (item.kind === (customer ? "sale" : "purchase") ||
+    ((voucher || kind === "apply-advance") && item.kind === (customer ? "opening-receivable" : "opening-payable"))));
   const advances = posted.filter(item => item.kind === "customer-advance" || item.kind === "supplier-advance");
   let preview: ReturnType<typeof priceInvoice> | undefined;
   if (invoice) try { preview = priceInvoice(lines, book.rateBps, treatment); } catch { /* Incomplete form rows have no price preview. */ }
@@ -252,6 +255,7 @@ function DocumentDetail({ state, document, t, busy, dispatch, access, openJourna
   const header = t("معاينة القيد المولّد", "Generated journal preview");
   const book = commercialBook(state)!;
   const party = book.parties.find(item => item.id === document.partyId);
+  const stock = inventoryBook(state), plan = document.stock;
   return <section className="trial-card v41-printable" data-commercial-detail={document.reference}>
     <header><div><h2>{localized(t, titles[document.kind])} <bdi>{document.reference}</bdi></h2>
       <p><bdi>{document.date}</bdi> · {money(gross(document))} {party ? ` · ${party.name}` : ""}</p></div>
@@ -259,6 +263,9 @@ function DocumentDetail({ state, document, t, busy, dispatch, access, openJourna
     {document.lines && <><p>{t("صافي", "Net")} {money(document.netMinor)} · {t("ضريبة", "Tax")} {money(document.taxMinor)}</p>
       <Table label={t("بنود الفاتورة", "Invoice items")} headings={[t("الوصف", "Description"), t("الكمية", "Quantity"), t("الصافي", "Net"), t("الضريبة", "Tax")]}
         rows={document.lines.map((item, index) => ({ id: String(index), cells: [item.description, item.units, money(item.netMinor), money(item.taxMinor)] }))}/></>}
+    {plan && <Table label={t("بند المخزون", "Stock item")} headings={[t("الصنف", "Item"), t("المستودع", "Warehouse"), t("حركة وحدات الأساس", "Base unit movement"), t("الصافي", "Net"), t("الضريبة", "Tax"), t("التكلفة", "Cost")]}
+      rows={plan.movements.map(row => ({ id: row.warehouseId, cells: [stock?.items.find(item => item.id === row.itemId)?.name,
+        stock?.warehouses.find(item => item.id === row.warehouseId)?.name, row.quantity / stockScale, money(plan.net), money(plan.tax), money(plan.cost)] }))}/>}
     {Boolean(document.withheldMinor) && <p>{t("ضريبة التسوية التوضيحية", "Illustrative settlement tax")} {money(document.withheldMinor!)}</p>}
     {document.allocations?.length ? <Table label={t("التخصيصات", "Allocations")} headings={[t("الفاتورة", "Invoice"), t("المبلغ", "Amount")]}
       rows={document.allocations.map(item => ({ id: item.invoiceId, cells: [book.documents.find(doc => doc.id === item.invoiceId)?.reference, money(item.amountMinor)] }))}/> : null}

@@ -1,0 +1,109 @@
+import { isLedgerEntry } from "@/application/accounting/rules";
+import { inventoryBook, stockBalances, type StockEvent } from "./inventory";
+import type { Trial } from "./ledger";
+
+export type StockFilter = { through: string; from: string; warehouse: string; item: string };
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+export const costFor = (event: StockEvent) => event.input.kind === "sale" ? event.cost : event.input.kind === "sales-credit" ? -event.cost : 0;
+
+export function inventoryReport(state: Trial, filter: StockFilter) {
+  const book = inventoryBook(state);
+  if (!book) return null;
+  const visibleItem = (id: string) => !filter.item || filter.item === id;
+  const visibleWarehouse = (id: string) => !filter.warehouse || filter.warehouse === id;
+  const allBalances = stockBalances(book, filter.through);
+  const balances = allBalances.filter(row => visibleItem(row.itemId) && visibleWarehouse(row.warehouseId));
+  const through = book.events.filter(row => row.date <= filter.through);
+  const events = through.filter(row => (!filter.from || row.date >= filter.from) && visibleItem(row.input.itemId)
+    && (visibleWarehouse(row.input.warehouseId) || row.movements.some(move => visibleWarehouse(move.warehouseId))));
+  const movements = events.flatMap(event => event.movements.filter(move => visibleWarehouse(move.warehouseId)).map(move => ({ event, move })));
+  const items = book.items.filter(item => visibleItem(item.id)).map(item => {
+    const rows = balances.filter(row => row.itemId === item.id);
+    const period = events.filter(event => event.input.itemId === item.id);
+    const latestIssue = through.findLast(event => event.input.kind === "sale" && event.input.itemId === item.id && visibleWarehouse(event.input.warehouseId));
+    const quantity = sum(rows.map(row => row.quantity));
+    const revenue = sum(period.map(row => row.revenue));
+    const cogs = sum(period.map(costFor));
+    const receipts = period.filter(row => row.input.kind === "purchase");
+    const issues = period.filter(row => row.input.kind === "sale");
+    const purchaseQuantity = sum(receipts.map(row => row.movements[0].quantity));
+    const purchaseCost = sum(receipts.map(row => row.cost));
+    const saleQuantity = -sum(issues.map(row => row.movements[0].quantity));
+    const asOfMs = Date.parse(filter.through), first = through.find(event => event.input.itemId === item.id &&
+      event.movements.some(move => move.quantity > 0 && visibleWarehouse(move.warehouseId)));
+    // A slow-moving classification needs at least 90 observed days and a positive on-hand balance.
+    const inactiveFrom = latestIssue ?? first;
+    const slow = Boolean(quantity > 0 && inactiveFrom && asOfMs - Date.parse(inactiveFrom.date) >= 90 * 86400000);
+    return { item, quantity, value: sum(rows.map(row => row.value)), revenue, cogs, profit: revenue - cogs, purchaseQuantity, purchaseCost, saleQuantity,
+      slow, low: item.active && item.kind === "stock" && quantity <= item.minimum,
+      reorder: item.active && item.kind === "stock" && quantity <= item.reorder };
+  });
+  const categories = Array.from(new Set(items.map(row => row.item.category))).map(name => {
+    const group = items.filter(row => row.item.category === name);
+    return { name, revenue: sum(group.map(row => row.revenue)), cogs: sum(group.map(row => row.cogs)), profit: sum(group.map(row => row.profit)) };
+  });
+  const warehouseTotals = book.warehouses.filter(row => visibleWarehouse(row.id)).map(warehouse => ({
+    warehouse, value: sum(balances.filter(row => row.warehouseId === warehouse.id).map(row => row.value)),
+  }));
+  const accountIds = new Set([book.accounts.stock, ...book.items.map(item => item.inventoryAccountId)]);
+  const reconciliation = [...accountIds].map(id => {
+    const value = sum(allBalances.filter(row => book.items.find(item => item.id === row.itemId)?.inventoryAccountId === id).map(row => row.value));
+    const account = state.accounts.find(account => account.id === id && account.organizationId === state.companyId);
+    const ledger = (account?.openingBalanceMinor ?? 0) + sum(state.journals.filter(journal =>
+      journal.organizationId === state.companyId && journal.date <= filter.through && isLedgerEntry(journal))
+      .flatMap(journal => journal.lines.filter(line => line.accountId === id).map(line => line.debitMinor - line.creditMinor)));
+    return { id, value, ledger, difference: value - ledger };
+  });
+  return { balances, events, movements, items, categories, warehouseTotals, reconciliation,
+    value: sum(balances.map(row => row.value)), units: sum(balances.map(row => row.quantity)),
+    active: items.filter(row => row.item.active).length, low: items.filter(row => row.low).length,
+    receipts: events.filter(row => row.input.kind === "purchase").length, issues: events.filter(row => row.input.kind === "sale").length,
+    adjustments: events.filter(row => ["count", "damage", "write-off"].includes(row.input.kind)).length,
+    cogs: sum(items.map(row => row.cogs)), grossProfit: sum(items.map(row => row.profit)) };
+}
+
+export function inventoryFindings(state: Trial, through: string) {
+  const book = inventoryBook(state);
+  if (!book) return [];
+  const findings: { rule: string; evidence: string; journalId?: string }[] = [];
+  const seen = new Set<string>(), quantities = new Map<string, number>(), costs = new Map<string, number>(), returns = new Map<string, number>();
+  const events = book.events.filter(row => row.date <= through);
+  for (const event of events) {
+    const flag = (rule: string) => findings.push({ rule, evidence: event.reference, journalId: event.journalId });
+    if (seen.has(event.id)) flag("duplicate");
+    seen.add(event.id);
+    for (const move of event.movements) {
+      if (!book.warehouses.some(row => row.id === move.warehouseId) || !book.items.some(row => row.id === move.itemId)) flag("scope");
+      const key = move.itemId + ":" + move.warehouseId;
+      const quantity = (quantities.get(key) ?? 0) + move.quantity;
+      const value = (costs.get(key) ?? 0) + move.value;
+      quantities.set(key, quantity); costs.set(key, value);
+      if (quantity < 0) flag("negative");
+      if (value < 0 || (!quantity && value)) flag("valuation");
+    }
+    if (event.input.kind === "transfer" && (sum(event.movements.map(move => move.value)) || sum(event.movements.map(move => move.quantity)))) flag("valuation");
+    if (event.input.kind === "sale" && event.cost) {
+      const item = book.items.find(row => row.id === event.input.itemId);
+      const journal = state.journals.find(row => row.id === event.journalId && row.organizationId === state.companyId && isLedgerEntry(row));
+      if (!item || !journal || !journal.lines.some(line => line.accountId === item.cogsAccountId && line.debitMinor === event.cost)) flag("missing-cogs");
+    }
+    if (event.originalId) {
+      const original = events.find(row => row.id === event.originalId);
+      const quantity = (returns.get(event.originalId) ?? 0) + Math.abs(event.movements[0]?.quantity ?? 0);
+      returns.set(event.originalId, quantity);
+      if (!original || quantity > Math.abs(original.movements[0]?.quantity ?? 0)) flag("returns");
+    }
+    if (["count", "damage", "write-off"].includes(event.input.kind) && event.cost >= 1_000_000) flag("adjustment");
+    const period = state.financialPeriods.find(row => row.organizationId === state.companyId && row.startsAt <= event.date && row.endsAt >= event.date);
+    const closed = period && state.history.find(row => row.action === "PERIOD_CLOSED" && row.entryId === period.id);
+    if (!period || (closed && event.postedAt && closed.at < event.postedAt)) flag("period");
+  }
+  try {
+    const report = inventoryReport(state, { through, from: "", warehouse: "", item: "" });
+    for (const row of report?.reconciliation ?? []) if (row.difference) findings.push({ rule: "reconciliation", evidence: row.id });
+    for (const row of report?.items ?? []) if (row.reorder) findings.push({ rule: "reorder", evidence: row.item.code });
+  } catch {
+    findings.push({ rule: "valuation", evidence: through });
+  }
+  return findings;
+}
