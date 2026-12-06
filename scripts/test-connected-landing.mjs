@@ -3,13 +3,13 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { serveTrial } from "./public-trial-host.mjs";
+import { trialTarget } from "./public-trial-host.mjs";
 
-const evidence = resolve("test-artifacts/connected-landing-v6");
+const evidence = resolve(process.env.CONNECTED_LANDING_EVIDENCE ?? "test-artifacts/connected-landing-v6");
 await mkdir(evidence, { recursive: true });
 const chrome = [process.env.PUBLIC_TRIAL_CHROME, "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path => path && existsSync(path));
-const server = await serveTrial();
+const server = await trialTarget(process.env.PUBLIC_TRIAL_URL);
 let browser;
 const errors = [], unexpected = [], invalidResponses = [], measurements = [];
 const snap = (page, filename) => page.screenshot({ path: join(evidence, filename), fullPage: true, animations: "disabled" });
@@ -46,7 +46,12 @@ try {
     const device = await page.locator(".v6-hero .v6-laptop").boundingBox();
     assert.ok(device.width >= (width < 800 ? width * .78 : Math.min(width, 1440) * .41), "Device is too small at " + width);
     assert.ok(Math.abs(device.x + device.width / 2 - width / 2) < 12, "Laptop is off center at " + width);
-    assert.equal(await page.locator(".v6-workflow button").count(), 6);
+    const workflow = page.locator(".v6-workflow");
+    const ecosystem = page.locator(".v6-ecosystem");
+    assert.equal(await workflow.getByRole("button").count(), 6);
+    assert.equal(await ecosystem.locator(".v6-rail-card").count(), 4);
+    const workflowBox = await workflow.boundingBox();
+    assert.ok(device.y - workflowBox.y - workflowBox.height >= 19, "The workflow needs space above the laptop at " + width);
     const connected = await page.locator(".v6-connections").isVisible();
     assert.equal(connected, width > 945);
     await page.waitForFunction(() => window.latestPaint !== null, null, { timeout: 5000 });
@@ -71,7 +76,12 @@ try {
       await button(page, "افتح القائمة").click();
       await page.getByRole("navigation", { name: "التنقل الرئيسي" }).getByRole("link", { name: "الوحدات" }).click();
       assert.equal(await button(page, "افتح القائمة").getAttribute("aria-expanded"), "false");
+      await workflow.getByRole("button", { name: /استلام البضاعة/ }).click();
+      await ecosystem.locator(".v6-guardian-numbers").getByText("1,200", { exact: true }).waitFor();
       await snapshotSection(page, ".v6-ecosystem", "mobile-connected-panels.png");
+      await page.locator(".v6-hero .v6-primary").click();
+      await button(page, "ابدأ تجربة سريعة").click();
+      await page.getByRole("heading", { name: "الشراء والبيع بالتسليم المنفصل", exact: true }).waitFor();
     }
     if (width === 1440) {
       const stages = page.locator(".v6-workflow button");
