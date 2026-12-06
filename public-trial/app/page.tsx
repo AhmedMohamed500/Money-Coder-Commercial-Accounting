@@ -12,7 +12,7 @@ import { previewAssets } from "./connected/preview-assets";
 import "./connected/landing.css";
 
 export const metadata: Metadata = {
-  title: "Money Coder V6 | من العملية التجارية إلى التقارير المالية",
+  title: "Money Coder V7 | من العملية التجارية إلى التقارير المالية",
   description: "جرّب المشتريات والمبيعات والمخزون والتكاليف والقيود والتقارير المالية ببيانات افتراضية تُحفظ في المتصفح.",
 };
 
@@ -165,7 +165,7 @@ export default function Landing() {
       </div>
     </section>
     <section className="v6-section v6-wrap" id="advanced-finance" aria-labelledby="advanced-finance-title">
-      <Heading id="advanced-finance-title" title="الإدارة المالية المتقدمة V6"
+      <Heading id="advanced-finance-title" title="الإدارة المالية المتقدمة V7"
         text="جرّب إهلاك الأصول وتحليل المصروفات وتسوية البنك على بيانات اصطناعية. كل قيد مقترح يمر بالمراجعة قبل الترحيل."/>
       <div className="v6-actions">
         <TrialLink href="/trial#assets">الأصول الثابتة والإهلاك</TrialLink>
@@ -173,6 +173,8 @@ export default function Landing() {
         <TrialLink href="/trial#branches">محاسبة الفروع</TrialLink>
         <TrialLink href="/trial#banking">التسوية البنكية</TrialLink>
         <TrialLink href="/trial#advanced-guardian">Guardian Advanced</TrialLink>
+        <TrialLink href="/trial#financial-close">الإقفال والتخطيط المالي</TrialLink>
+        <TrialLink href="/trial#cash-flow">قائمة التدفقات النقدية</TrialLink>
       </div>
     </section>
 

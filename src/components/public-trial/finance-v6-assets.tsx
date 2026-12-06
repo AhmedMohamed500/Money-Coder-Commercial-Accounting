@@ -51,10 +51,11 @@ export function AssetWorkspace(props:FinanceProps) {
         [categoryName(category),money(rows.filter(row=>row.asset.category===category).reduce((total,row)=>total+row.position.net,0))])} empty={empty}/>
     </section>
     <section className="trial-card"><h2>{t("سجل الأصول","Asset register")}</h2>
+      <p>{company.name} · <bdi>{through} · EGP</bdi> · {t("بيانات افتراضية","Fictional data")}</p>
       <div className="finance-fields"><label>{t("البحث في الأصول","Search assets")}<input value={search} onChange={event=>setSearch(event.target.value)}/></label>
         <label>{t("الفرع","Branch")}<select value={branchFilter} onChange={event=>setBranchFilter(event.target.value)}><option value="">{t("كل الفروع","All branches")}</option><Options records={book.branches}/></select></label></div>
       <FinanceTable headers={registerHeaders} rows={filtered.map((row,index)=>[
-        <button key="open" type="button" className="trial-text" onClick={()=>choose(row.asset.id)}>{row.asset.code}</button>,...register[index].slice(1),
+        <span key="open"><button type="button" className="trial-text" onClick={()=>choose(row.asset.id)}>{row.asset.code}</button><bdi className="finance-print-only">{row.asset.code}</bdi></span>,...register[index].slice(1),
       ])} empty={empty}/>
       <FinanceExport {...{t}} name="asset-register" headers={registerHeaders} rows={register}/>
       <details><summary>{t("إضافة أصل ثابت","Add fixed asset")}</summary>

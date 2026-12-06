@@ -184,6 +184,7 @@ export function BankWorkspace({state,t,busy,dispatch,openJournal,allowLocalFiles
           rows={adjustments.map(row=>[row.kind,row.counterparty,<JournalLink key={row.journalId} entryId={row.journalId} {...{state,t,openJournal}}/>])} empty={empty}/>
       </section>
       <section className="trial-card"><h2>{t("بيان التسوية البنكية","Bank reconciliation statement")}</h2>
+        <p>{company.name} · {activeBank.label} · <bdi>{statement.from} / {statement.through} · EGP</bdi> · {t("بيانات افتراضية","Fictional data")}</p>
         <p>{t("علّم إيداعات الطريق والشيكات المعلقة من حركات الأستاذ. فروق التوقيت لا تنتج قيودًا جديدة.",
           "Mark deposits in transit and outstanding checks from the ledger. Timing differences do not create new journals.")}</p>
         {!statement.finalized&&open.ledger.map(row=><label key={row.id}><input type="checkbox" checked={availableTiming.includes(row.id)}

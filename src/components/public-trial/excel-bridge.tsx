@@ -4,6 +4,8 @@ import { useRef, useState } from "react";
 import { applyBridge, reviewBridge, templates, type BridgeImport, type BridgeTemplate } from "@/application/public-trial/excel-bridge";
 import { decimal, type Trial } from "@/application/public-trial/ledger";
 import { csvTemplate, readBridgeFile, spreadsheetTemplate } from "@/application/public-trial/spreadsheet";
+import { intelligence } from "@/application/public-trial/v7-book";
+import { applyPlanningImport, isPlanning, planningTemplates, reviewPlanningImport, type PlanningBatch, type PlanningTemplate } from "@/application/public-trial/v7-import";
 import type { Apply } from "./guided-views";
 import { localized, messages, type Translate } from "./labels";
 
@@ -15,9 +17,14 @@ const labels = {
   "v6-assets": ["سجل الأصول والأرصدة الافتتاحية", "Fixed assets and opening amounts"],
   "v6-branches": ["الفروع", "Branches"], "v6-centers": ["مراكز التكلفة", "Cost centers"],
   "v6-allocations": ["التوزيعات التحليلية", "Analytical allocations"], "v6-bank-statements": ["كشوف البنك الاصطناعية", "Synthetic bank statements"],
+  "v7-budget": ["بنود الموازنة", "Budget lines"], "v7-adjustments": ["جداول التسويات", "Adjustment schedules"],
+  "v7-cash-mapping": ["تصنيف التدفقات النقدية", "Cash-flow classifications"],
 } as const;
+type Template = BridgeTemplate | PlanningTemplate;
+type Batch = BridgeImport | PlanningBatch;
 type Loaded = Awaited<ReturnType<typeof readBridgeFile>>;
-type Reviewed = Pick<ReturnType<typeof reviewBridge>, "errors" | "count" | "drafts" | "debit" | "credit"> & { batch: BridgeImport };
+type Reviewed = Pick<ReturnType<typeof reviewBridge>, "errors" | "count" | "drafts" | "debit" | "credit"> & { batch: Batch };
+const planningBatch = (batch: Batch): batch is PlanningBatch => isPlanning(batch.template);
 const save = (blob: Blob, name: string) => {
   const href = URL.createObjectURL(blob);
   const link = Object.assign(document.createElement("a"), { href, download: name });
@@ -26,7 +33,7 @@ const save = (blob: Blob, name: string) => {
 };
 export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; apply?: Apply; busy: boolean; t: Translate;
   remote?: { advanced?:boolean; preview(batch: BridgeImport): Promise<Omit<Reviewed, "batch">>; stage(batch: BridgeImport): Promise<void> } }) {
-  const [template, setTemplate] = useState<BridgeTemplate>("accounts");
+  const [template, setTemplate] = useState<Template>("accounts");
   const [data, setData] = useState<Loaded>();
   const [mapping, setMapping] = useState<Record<string, number>>({});
   const [review, setReview] = useState<Reviewed>();
@@ -35,8 +42,8 @@ export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; a
   const [working, setWorking] = useState(false);
   const [staged, setStaged] = useState(false);
   const pending = useRef(0);
-  const columns = [...templates[template]];
-  const history = state.bridge?.[state.companyId] ?? [];
+  const columns = [...(isPlanning(template) ? planningTemplates[template] : templates[template])];
+  const history = [...(state.bridge?.[state.companyId] ?? []), ...(intelligence(state).imports ?? [])].sort((a, b) => a.at.localeCompare(b.at));
   function reset() { setData(undefined); setMapping({}); setReview(undefined); setApproved(false); setError(""); }
   function download(xlsx: boolean) {
     const name = "money-coder-" + template;
@@ -62,15 +69,16 @@ export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; a
     try {
       const chosen = columns.map(column => mapping[column] ?? -1);
       if (chosen.some(index => index < 0) || new Set(chosen).size !== columns.length) throw new Error("BRIDGE_MAPPING");
-      const batch = { template, fingerprint: data.fingerprint, records: data.rows.map(row => Object.fromEntries(columns.map(column => [column, row[mapping[column]] ?? ""]))) };
+      const batch: Batch = { template, fingerprint: data.fingerprint, records: data.rows.map(row => Object.fromEntries(columns.map(column => [column, row[mapping[column]] ?? ""]))) };
       setWorking(true);
-      const result = remote ? await remote.preview(batch) : reviewBridge(state, batch);
+      const result = planningBatch(batch) ? reviewPlanningImport(state, batch) : remote ? await remote.preview(batch) : reviewBridge(state, batch);
       setReview({ ...result, batch });
     } catch (cause) { setError(cause instanceof Error ? cause.message : "BRIDGE_FILE"); }
     finally { setWorking(false); }
   }
-  async function saveBatch(batch: BridgeImport) {
-    if (!remote && apply) { await apply(next => applyBridge(next, batch), reset); return; }
+  async function saveBatch(batch: Batch) {
+    if (!remote && apply) { await apply(next => planningBatch(batch) ? applyPlanningImport(next, batch) : applyBridge(next, batch), reset); return; }
+    if (planningBatch(batch)) return;
     if (!remote) return;
     setWorking(true); setStaged(false); setError("");
     try { await remote.stage(batch); reset(); setStaged(true); }
@@ -84,8 +92,8 @@ export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; a
         t("استخدم ملفات تدريب افتراضية. القراءة والمعاينة تتمان على جهازك. القيود والأرصدة المالية تُحفظ كمسودات للمتابعة.", "Use fictional training files. Reading and validation happen on this device. Financial entries are saved as drafts for review.")}</p>
       <div className="trial-fields">
         <label>{t("نوع الترحيل", "Import template")}<select name="bridgeTemplate" value={template} onChange={event => {
-          pending.current++; reset(); setTemplate(event.target.value as BridgeTemplate);
-        }}>{(Object.keys(labels) as BridgeTemplate[]).filter(key=>!remote||remote.advanced||!key.startsWith("v6-"))
+          pending.current++; reset(); setTemplate(event.target.value as Template);
+        }}>{(Object.keys(labels) as Template[]).filter(key=>!remote||!isPlanning(key)&&(remote.advanced||!key.startsWith("v6-")))
           .map(key => <option value={key} key={key}>{localized(t, labels[key])}</option>)}</select></label>
         <button className="trial-secondary" type="button" onClick={() => download(false)}>{t("تنزيل قالب CSV", "Download CSV template")}</button>
         <button className="trial-secondary" type="button" onClick={() => download(true)}>{t("تنزيل قالب Excel", "Download Excel template")}</button>
@@ -121,7 +129,7 @@ export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; a
       </>}
     </section>}
     {!remote && <section className="trial-card"><h3>{t("سجل دفعات الشركة", "Company import history")}</h3>
-      {history.length ? <ul className="trial-list">{history.map(row => <li key={row.fingerprint}><span>{localized(t, labels[row.template])} · {row.count}</span>
+      {history.length ? <ul className="trial-list">{history.map(row => <li key={row.template+row.fingerprint}><span>{localized(t, labels[row.template])} · {row.count}</span>
         <bdi>{row.at.slice(0, 10)} · {row.fingerprint.slice(0, 12)}</bdi></li>)}</ul> : <p>{t("لا توجد دفعات محفوظة.", "No saved batches.")}</p>}
     </section>}
   </div>;

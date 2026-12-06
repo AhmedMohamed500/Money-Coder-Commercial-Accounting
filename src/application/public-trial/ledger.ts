@@ -8,6 +8,7 @@ import type { BridgeHistory } from "./excel-bridge";
 import { operationLimits } from "./operation-limits";
 import { financeBook, type FinanceBook } from "./finance-book";
 import { ensureAssetJournalAction } from "./fixed-assets";
+import type { IntelligenceBook } from "./v7-book";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -22,6 +23,7 @@ export type Trial = LedgerState & {
   inventory?: Record<string, InventoryBook>;
   bridge?: Record<string, BridgeHistory[]>;
   finance?: Record<string, FinanceBook>;
+  intelligence?: Record<string, IntelligenceBook>;
 };
 export const emptyTrial = (): Trial => ({ version: 1, revision: 0, companyId: "", locale: "ar", companies: [], documents: [], history: [], acknowledgements: [], accounts: [], financialPeriods: [], journals: [] });
 export const classes = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"] as const;
@@ -137,6 +139,7 @@ export function saveDraft(state: Trial, input: DraftInput) {
   const original = input.id ? journal(state, input.id) : undefined;
   if (original && (financeBook(state).assetEvents.some(row => row.journalId === original.id) ||
     financeBook(state).bankAdjustments.some(row => row.journalId === original.id) ||
+    state.intelligence?.[organizationId]?.adjustments.some(row => row.journals.includes(original.id)) ||
     original.reference.startsWith("BRT-"))) fail("V6_LINK");
   if (original && (original.status !== "DRAFT" || original.source !== input.source)) fail("STATUS");
   if (!original && state.journals.filter(entry => entry.organizationId === organizationId).length >= 1000) fail("LIMIT");
@@ -169,6 +172,7 @@ export function transition(state: Trial, journalId: string, action: JournalActio
   if (action !== "return") validate(state, entry);
   if (action === "post" && entry.reversalOfId) {
     const original = journal(state, entry.reversalOfId);
+    if (state.intelligence?.[state.companyId]?.adjustments.some(row => !row.canceled && row.sourceJournalId === original.id)) fail("V7_SOURCE");
     ensureAssetJournalAction(state, entry.id, action);
     const finance = financeBook(state);
     if (finance.settlements.some(item => item.ledger.some(row => original.lines.some(line => line.id === row.id))) ||
@@ -191,6 +195,7 @@ export function transition(state: Trial, journalId: string, action: JournalActio
 export function draftReversal(state: Trial, originalId: string, date: string, memo: string) {
   const original = journal(state, originalId);
   if (original.source === "COMMERCIAL") fail("COMMERCIAL_WORKFLOW");
+  if (state.intelligence?.[state.companyId]?.adjustments.some(row => !row.canceled && row.sourceJournalId === original.id)) fail("V7_SOURCE");
   if (original.status !== "POSTED" || original.source === "REVERSAL" || date < original.date || !field(memo, 240) ||
     state.journals.some(entry => entry.organizationId === original.organizationId && entry.reversalOfId === originalId)) fail("REVERSAL");
   const result = saveDraft(state, { source: "MANUAL", date, memo, reference: "REV-" + id(),

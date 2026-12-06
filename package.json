@@ -40,7 +40,7 @@
     "@hookform/resolvers": "5.2.2",
     "@prisma/client": "6.12.0",
     "bcryptjs": "latest",
-    "fflate": "0.8.2",
+    "fflate": "0.8.3",
     "jose": "latest",
     "lucide-react": "latest",
     "next": "16.4.6",

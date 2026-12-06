@@ -19,9 +19,19 @@
 .finance-metrics dd { margin:.3rem 0 0; font-size:1.18rem; font-weight:750; font-variant-numeric:tabular-nums; }
 .finance-v6 details { padding:.65rem .2rem; border-top:1px solid #f1e8e1; }
 .finance-v6 summary { cursor:pointer; color:#88370b; font-weight:700; }
+.finance-print-only { display:none; }
+@page financial-intelligence { size:A4 landscape; margin:12mm; }
 @media print {
-  body:has(.finance-v6) :is(nav,aside,.trial-actions,.finance-form,.finance-fields,button,.finance-print-hide) { display:none !important; }
+  body:has(.finance-v6) { background:#fff!important; color:#000!important; }
+  body:has(.finance-v6) :is(.v2-shell > :not(.v2-layout),.v2-layout > :not(.v2-main),.v2-main > :not(.finance-v6),nav,aside,.trial-actions,.finance-form,.finance-fields,button,.finance-print-hide) { display:none !important; }
+  body:has(.finance-v6) :is(.v2-shell,.v2-layout,.v2-main,.finance-v6) { display:block!important; width:100%; max-width:none; margin:0; padding:0; background:#fff; }
+  body:has([data-finance-print-target]) .finance-v6 > :not([data-finance-print-target],:has([data-finance-print-target])) { display:none!important; }
+  .finance-print-only { display:inline; }
+  [data-finance-print-target] details { display:none; }
   .finance-v6 .finance-table { overflow:visible; }
   .finance-v6 .finance-table table { min-width:0; }
   .finance-v6 .trial-card { box-shadow:none; break-inside:avoid; }
+  .finance-v6 :is(.intelligence-report,[data-finance-print-target]) { page:financial-intelligence; break-inside:auto; }
+  .intelligence-report thead { display:table-header-group; }
+  .intelligence-report tr { break-inside:avoid; }
 }

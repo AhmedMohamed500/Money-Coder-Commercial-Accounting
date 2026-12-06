@@ -37,19 +37,27 @@ export function FinanceTable({headers,rows,empty}:{headers:ReactNode[];rows:Reac
 export function FinanceMetrics({rows}:{rows:[string,string][]}) {
   return <dl className="finance-metrics">{rows.map(([label,value])=><div key={label}><dt>{label}</dt><dd dir="auto">{value}</dd></div>)}</dl>;
 }
-const neutral=(cell:string)=>/^\s*[=+@\t\r\n-]/.test(cell)&&!/^-?\d+(\.\d+)?$/.test(cell)?"'"+cell:cell;
+const neutral=(cell:string)=>/^[\s\uFEFF]*[=+\-@＝＋－＠\r\n\t]/u.test(cell)&&!/^-?\d+(\.\d+)?$/.test(cell)?"'"+cell:cell;
 function download(name:string,data:BlobPart,type:string) {
   const url=URL.createObjectURL(new Blob([data],{type}));
   const link=document.createElement("a");
   link.href=url;link.download=name;link.click();
   queueMicrotask(()=>URL.revokeObjectURL(url));
 }
-export function FinanceExport({name,headers,rows,t}:{name:string;headers:string[];rows:string[][];t:Translate}) {
+export function FinanceExport({name,headers,rows,t,context=[]}:{name:string;headers:string[];rows:string[][];t:Translate;context?:string[][]}) {
   const safe=rows.map(row=>row.map(neutral));
+  const layout=[...context.map(row=>row.map(neutral)),headers,...safe];
   return <div className="trial-actions finance-print-hide">
-    <button type="button" className="trial-secondary" onClick={()=>download(name+".csv","\ufeff"+[headers,...safe].map(row=>row.map(cell=>'"'+cell.replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv;charset=utf-8")}>CSV</button>
-    <button type="button" className="trial-secondary" onClick={()=>download(name+".xlsx",new Uint8Array(spreadsheetTemplate(headers,"Report",safe)).buffer,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}>XLSX</button>
-    <button type="button" className="trial-secondary" onClick={()=>window.print()}>{t("طباعة / PDF","Print / PDF")}</button>
+    <button type="button" className="trial-secondary" onClick={()=>download(name+".csv","\ufeff"+layout.map(row=>row.map(cell=>'"'+cell.replaceAll('"','""')+'"').join(",")).join("\r\n"),"text/csv;charset=utf-8")}>CSV</button>
+    <button type="button" className="trial-secondary" onClick={()=>download(name+".xlsx",new Uint8Array(spreadsheetTemplate(layout[0],"Report",layout.slice(1))).buffer,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")}>XLSX</button>
+    <button type="button" className="trial-secondary" onClick={event=>{
+      const report=event.currentTarget.closest<HTMLElement>(".finance-v6 .trial-card");
+      if(report){
+        report.dataset.financePrintTarget="";
+        window.addEventListener("afterprint",()=>{delete report.dataset.financePrintTarget;},{once:true});
+      }
+      window.print();
+    }}>{t("طباعة / PDF","Print / PDF")}</button>
   </div>;
 }
 export function JournalLink({entryId,state,t,openJournal}:Pick<FinanceProps,"state"|"t"|"openJournal">&{entryId:string}) {

@@ -2,6 +2,7 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "git": {
     "deploymentEnabled": {
+      "codex/financial-intelligence-v7-client-ready": false,
       "codex/money-coder-v6-unified-public-release": false,
       "codex/advanced-financial-management-v6": false,
       "codex/money-coder-v52-connected-public-sandbox": false,

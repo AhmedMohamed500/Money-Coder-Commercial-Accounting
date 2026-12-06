@@ -9,6 +9,7 @@ import { createGuidedCompany, operations } from "@/application/public-trial/oper
 import { createOrangeExampleCompany } from "@/application/public-trial/orange-example-company";
 import { createInventoryExample } from "@/application/public-trial/inventory-example";
 import { loadUnifiedExample } from "@/application/public-trial/unified-example";
+import { loadIntelligenceExample } from "@/application/public-trial/v7-example";
 import type { InventoryMethod } from "@/application/public-trial/inventory";
 import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
@@ -27,6 +28,7 @@ import { InventoryWorkspace } from "./inventory-workspace";
 import { ExcelBridge } from "./excel-bridge";
 import { AdvancedFinanceSummary, FinanceWorkspace } from "./finance-v6";
 import { runFinanceCommand } from "@/application/public-trial/finance-commands";
+import { IntelligenceCenter, type IntelligenceTab } from "./intelligence-center";
 
 const viewNames: Record<View, Pair> = {
   dashboard:["لوحة التحكم","Dashboard"], setup:["رحلة إعداد الشركة","Company setup journey"], companies:["الشركات","Companies"], settings:["إعدادات الشركة","Company settings"],
@@ -39,26 +41,39 @@ const viewNames: Record<View, Pair> = {
   assets:["الأصول الثابتة","Fixed assets"], centers:["مراكز التكلفة","Cost centers"], branches:["محاسبة الفروع","Branch accounting"],
   banking:["التسوية البنكية","Bank reconciliation"], "advanced-guardian":["Guardian Advanced","Guardian Advanced"],
   office:["مكتب المحاسبة · محاكاة","Accounting office · simulation"],
+  intelligence:["التخطيط والإقفال والقوائم","Planning, close and statements"],
 };
 const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] = [
   {name:["نظرة عامة","Overview"],icon:LayoutDashboard,items:[["dashboard"],["setup"]]},
-  {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"],["bridge"],["office"]]},
-  {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["commercial"],["inventory"],["journal"],["review"],["posting"]]},
-  {name:["الإدارة المالية المتقدمة","Advanced finance"],icon:Layers3,items:[["assets"],["centers"],["branches"],["banking"],["advanced-guardian"]]},
-  {name:["التقارير","Reports"],icon:ChartNoAxesCombined,items:[["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
-  {name:["الرقابة","Controls"],icon:ShieldCheck,items:[["documents"],["guardian"],["activity"]]},
+  {name:["العمليات التجارية","Commercial operations"],icon:BookOpen,items:[["operations"],["commercial"],["inventory"]]},
+  {name:["الدفتر والإدارة المالية","Ledger and finance"],icon:Layers3,items:[["accounts"],["opening"],["journal"],["review"],["posting"],["assets"],["centers"],["branches"],["banking"]]},
+  {name:["التخطيط والتقارير","Planning and reports"],icon:ChartNoAxesCombined,items:[["intelligence"],["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
+  {name:["الرقابة والمكتب","Controls and office"],icon:ShieldCheck,items:[["guardian"],["advanced-guardian"],["office"],["documents"],["activity"]]},
+  {name:["إعداد الشركة والأدوات","Company setup and tools"],icon:Building2,items:[["companies"],["settings"],["periods"],["bridge"]]},
 ];
 const channelName="money-coder-public-trial-v1";
 const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"?"accounts":view==="guardian"?"guardian":view==="reports"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
-type Destination={view:View;report?:ReportView;mode?:ExperienceMode;trade?:boolean};
+type Destination={view:View;report?:ReportView;mode?:ExperienceMode;trade?:boolean;intelligence?:IntelligenceTab};
 const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},commercial:{view:"commercial"},review:{view:"review"},
   assets:{view:"assets"},centers:{view:"centers"},branches:{view:"branches"},banking:{view:"banking"},"advanced-guardian":{view:"advanced-guardian"},office:{view:"office"},
   inventory:{view:"inventory"}, trade:{view:"inventory",trade:true}, bridge:{view:"bridge"},
   posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
   "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
   "report-ledger":{view:"reports",report:"ledger"},"report-trial":{view:"reports",report:"trial"},
-  "report-income":{view:"reports",report:"income"},"report-position":{view:"reports",report:"position"}};
+  "report-income":{view:"reports",report:"income"},"report-position":{view:"reports",report:"position"},
+  "financial-close":{view:"intelligence",intelligence:"close"}, "cash-flow":{view:"intelligence",intelligence:"cash-flow"},
+  "adjustment-center":{view:"intelligence",intelligence:"adjustments"}, "budgets":{view:"intelligence",intelligence:"budgets"}};
+const tourStops: {view:View; report?:ReportView; copy:Pair}[] = [
+  {view:"dashboard",copy:["ابدأ بلوحة الشركة وشاهد الأرقام الناتجة من القيود المرحلة.","Start at the company dashboard and inspect figures from posted entries."]},
+  {view:"commercial",copy:["راجع دورة البيع والشراء وأرصدة العملاء والموردين.","Review sales, purchasing and trade balances."]},
+  {view:"inventory",copy:["افحص الكميات وقيمة المخزون وتكلفة المبيعات.","Inspect stock quantities, valuation and cost of sales."]},
+  {view:"journal",copy:["افتح قيدًا لترى المدين والدائن ومصدر الحركة.","Open a journal to inspect debits, credits and its source."]},
+  {view:"assets",copy:["افتح أصلًا وتتبّع جدول الإهلاك.","Open an asset and inspect its depreciation schedule."]},
+  {view:"banking",copy:["قارن كشف البنك بالدفتر.","Compare a bank statement to the ledger."]},
+  {view:"reports",report:"position",copy:["افحص المركز المالي ويمكنك طباعة التقرير.","Inspect financial position and print the report."]},
+  {view:"advanced-guardian",copy:["راجع ملاحظة رقابية ومرجعها قبل إنهاء الجولة.","Review a control finding and its evidence before finishing."]},
+];
 
 export function TrialWorkspace() {
   const [state,setState]=useState<Trial>(()=>emptyTrial());
@@ -79,6 +94,9 @@ export function TrialWorkspace() {
   const [navCollapsed,setNavCollapsed]=useState(false);
   const [navMobile,setNavMobile]=useState(false);
   const [navQuery,setNavQuery]=useState("");
+  const [collapsedGroups,setCollapsedGroups]=useState<string[]>([]);
+  const [intelligenceTab,setIntelligenceTab]=useState<IntelligenceTab>("close");
+  const [demoStep,setDemoStep]=useState<number>();
   const [guidePreference,setGuideCollapsed]=useState<boolean>();
   const [guideMobile,setGuideMobile]=useState(false);
   const [context,setContext]=useState("");
@@ -127,6 +145,7 @@ export function TrialWorkspace() {
           setScreen(target.view);
           setOpenTrade(Boolean(target.trade));
           if(target.report)setReport(target.report);
+          if(target.intelligence)setIntelligenceTab(target.intelligence);
           if(target.report==="ledger")setAccount(current.accounts.find(item=>item.organizationId===current.companyId&&item.postingAllowed)?.id??"");
         }else setLandingDestination(target);
         setReady(true);
@@ -213,10 +232,11 @@ export function TrialWorkspace() {
       if(hide)prefs.dismissed.push(id);else if(prefs.visits)delete prefs.visits[id];
     });
   }
-  function startSample(unified=false){
+  function startSample(unified=false, financeExample=false){
     let firstAccount="";
     void apply(next=>{
-      if(unified||["assets","centers","branches","banking","advanced-guardian","office"].some(view=>landingDestination?.view===view))loadUnifiedExample(next);
+      if(financeExample||landingDestination?.view==="intelligence")loadIntelligenceExample(next);
+      else if(unified||["assets","centers","branches","banking","advanced-guardian","office"].some(view=>landingDestination?.view===view))loadUnifiedExample(next);
       else if(landingDestination?.view==="inventory") createInventoryExample(next, "average");
       else if(landingDestination?.report||landingDestination?.view==="guardian")createOrangeExampleCompany(next);
       else createCompany(next,{name:t("شركة النور التجريبية","Al Nour Example Company"),activity:t("خدمات افتراضية","Fictional services"),year:2026,openingDate:"2026-01-01",preset:true,quick:true});
@@ -224,6 +244,7 @@ export function TrialWorkspace() {
     },()=>{
       setWizard(false);setPeriod("");
       navigate(landingDestination?.view??"dashboard",landingDestination?.report);
+      if(landingDestination?.intelligence)setIntelligenceTab(landingDestination.intelligence);
       setOpenTrade(Boolean(landingDestination?.trade));
       if(landingDestination?.report==="ledger")setAccount(firstAccount);
       setLandingDestination(undefined);
@@ -245,6 +266,11 @@ export function TrialWorkspace() {
       ()=>{setWizard(false);setPeriod("");navigate(draft.plan==="blank"?"accounts":target);})}
     close={()=>setWizard(false)}/>;
   const entryViews=screen==="journal"||screen==="review"||screen==="posting"||screen==="opening";
+  function visitDemo(index:number){
+    const target=tourStops[index];
+    if(!target){setDemoStep(undefined);return;}
+    setDemoStep(index);navigate(target.view,target.report);
+  }
   const heading=screen==="reports"&&!reportMenu?localized(t,reportNames[report]):selectedOperation&&screen==="operations"?localized(t,selectedOperation.label):labels(screen);
   const welcomeLinks=ready&&!company&&!storageFailed;
 
@@ -276,7 +302,8 @@ export function TrialWorkspace() {
             ? t("جرّب مشتريين وبيعًا ببيانات افتراضية، وشوف قيمة المخزون وتكلفة البيع ومطابقتها مع الأستاذ.","Explore two purchases and a sale with fictional data, then reconcile stock and its cost to the ledger.")
             : t("دليل حسابات جاهز مع قيد افتتاح وبيع ومصروف، وتقارير ناتجة عن الحركات دي.","A working chart, posted opening balances, a sale, an expense and their reports.")}</p>
           <div className="trial-actions"><button disabled={busy} onClick={()=>startSample()}>{t("ابدأ تجربة سريعة","Start quick trial")}<ArrowLeft aria-hidden/></button>
-            <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button></div></article>
+            <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true,true)}>{t("افتح شركة V7 المالية","Open the V7 finance example")}</button>
+            {landingDestination?.view!=="intelligence"&&<button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button>}</div></article>
         <article className="trial-card"><Building2 aria-hidden/><h2>{t("أنشئ شركة تجريبية","Create an example company")}</h2>
           <p>{t("اختار نشاط وسنة مالية، واتعلم تجهيز الحسابات والأرصدة خطوة بخطوة.","Choose an activity and financial year, then learn how to set up balances.")}</p>
           <button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button></article>
@@ -296,13 +323,15 @@ export function TrialWorkspace() {
             <input className="v2-nav-search" type="search" value={navQuery} onChange={event=>setNavQuery(event.target.value)}
               aria-label={t("ابحث في الوحدات","Search modules")} placeholder={t("ابحث في الوحدات","Search modules")}/>
             {visibleMenus.length===0&&<p role="status">{t("لا توجد وحدات مطابقة.","No matching modules.")}</p>}
-            {visibleMenus.map(({name,icon:Icon,items})=><section key={name[1]}><h2><Icon aria-hidden/>{localized(t,name)}</h2><ul>{items.map(([view,target])=>{
+            {visibleMenus.map(({name,icon:Icon,items})=><section key={name[1]}><h2><button type="button" className="v7-nav-group" aria-expanded={Boolean(navQuery.trim())||!collapsedGroups.includes(name[1])}
+              onClick={()=>setCollapsedGroups(current=>current.includes(name[1])?current.filter(key=>key!==name[1]):[...current,name[1]])}><Icon aria-hidden/>{localized(t,name)}</button></h2>
+              {(navQuery.trim()||!collapsedGroups.includes(name[1]))&&<ul>{items.map(([view,target])=>{
               const badge=view==="review"?reviewCount:view==="posting"?approvedCount:view==="guardian"?issueCount:0;
               const current=screen===view&&(view!=="reports"||(target?report===target&&!reportMenu:reportMenu));
               const name=target?localized(t,reportNames[target]):labels(view);
               return <li key={view+(target??"")}><button type="button" title={name} aria-label={name} aria-current={current?"page":undefined}
                 onClick={()=>navigate(view,target)}><span>{name}</span>{badge>0&&<small>{badge}</small>}</button></li>;
-            })}</ul></section>)}
+            })}</ul>}</section>)}
           </nav>
         </aside>
         <div className="trial-content v2-main" ref={main} tabIndex={-1}>
@@ -312,11 +341,17 @@ export function TrialWorkspace() {
               onChange={event=>changeCompany(event.target.value)}>{state.companies.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
               <button className="trial-secondary" onClick={()=>{navigate("companies");setWizard(true);}}><Plus aria-hidden/>{t("إضافة شركة","Add company")}</button></div>
           </header>
+          {demoStep!==undefined?<section className="trial-card finance-print-hide"><p>{localized(t,tourStops[demoStep].copy)}</p>
+            <div className="trial-actions"><button type="button" onClick={()=>visitDemo(demoStep+1)}>{demoStep===tourStops.length-1?t("إنهاء الجولة","Finish tour"):t("الخطوة التالية","Next tour stop")}</button>
+              <button type="button" className="trial-secondary" onClick={()=>visitDemo(0)}>{t("أعد الجولة","Restart tour")}</button>
+              <button type="button" className="trial-secondary" onClick={()=>setDemoStep(undefined)}>{t("تخطّ الجولة","Skip tour")}</button></div></section>:
+            screen==="dashboard"&&<button type="button" className="trial-secondary" onClick={()=>visitDemo(0)}>{t("اكتشف Money Coder في 5 دقائق","Discover Money Coder in five minutes")}</button>}
           {screen==="dashboard"&&<Dashboard {...{state,company,accounts,entries,period,periods,mode,english,t,navigate}} onPeriod={setPeriod} open={openJournal}/>}
           {screen==="setup"&&<Journey {...{state,t,navigate}} dismiss={()=>tour(true)} restart={()=>tour(false)}/>}
           {screen==="companies"&&<>{wizardForm||<section className="trial-card">
             <header><div><h2>{t("شركاتك التجريبية","Your example companies")}</h2><p>{t("دليل وفترات وقيود مستقلة لكل شركة على هذا المتصفح.","Each company has its own chart, periods and journals in this browser.")}</p></div>
               <div className="trial-actions"><button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button>
+                <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true,true)}>{t("افتح شركة V7 المالية","Open the V7 finance example")}</button>
                 <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button></div></header>
               <ul className="trial-list">{state.companies.map(item=><li key={item.id}><div><strong>{item.name}</strong><small>{item.activity} · {item.year} · EGP</small></div>
                 <button className="trial-text" onClick={()=>item.id===company.id?navigate("settings"):changeCompany(item.id)}>
@@ -332,7 +367,7 @@ export function TrialWorkspace() {
                 <button className="trial-text" disabled={busy} onClick={()=>item.id===company.id?navigate("review"):
                   void apply(next=>selectCompany(next,item.id),()=>{setPeriod("");navigate("review");})}>{t("افتح قائمة المراجعة","Open review queue")}</button></li>;
             })}</ul>
-            <div className="trial-actions">{(["reports","inventory","assets","centers","branches","banking","advanced-guardian"] as const).map(view=>
+            <div className="trial-actions">{(["intelligence","reports","inventory","assets","centers","branches","banking","advanced-guardian"] as const).map(view=>
               <button className="trial-secondary" key={view} onClick={()=>navigate(view)}>{labels(view)}</button>)}</div>
           </section>}
           {screen==="settings"&&<section className="trial-card"><h2>{t("إعدادات الشركة الحالية","Current company settings")}</h2>
@@ -355,7 +390,8 @@ export function TrialWorkspace() {
           {screen==="bridge"&&<ExcelBridge key={company.id} {...{state,t,busy,apply}}/>}
           {entryViews&&<Journals key={company.id+screen} {...{state,entries,accounts,screen,opened,busy,t,apply,mode}}
             save={addEntry} select={setEntryId} navigate={navigate} openLedger={openLedger} openCommercial={openCommercial} describe={describeLines}/>}
-          {screen==="periods"&&<Periods {...{state,t,busy,apply}}/>}
+          {screen==="periods"&&<Periods {...{state,t,busy,apply}} openClose={()=>{setIntelligenceTab("close");navigate("intelligence");}}/>}
+          {screen==="intelligence"&&<IntelligenceCenter key={company.id} {...{state,t,busy,apply,openJournal}} tab={intelligenceTab} choose={setIntelligenceTab}/>}
           {screen==="reports"&&<Reports key={company.id+report} {...{state,accounts,report,period,account,t,english}} choose={next=>{
             setReport(next);setReportMenu(false);if(next==="ledger"&&!account)setAccount(accounts.find(item=>item.postingAllowed)?.id??"");mark("reports",next);
           }} changePeriod={setPeriod} changeAccount={setAccount} open={openJournal} ledger={openLedger} documents={()=>navigate("documents")}/>}

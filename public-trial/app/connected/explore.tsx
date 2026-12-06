@@ -44,7 +44,7 @@ export function ProductPreview({ name, alt, portrait = false }: { name: PreviewN
   const src = "/connected/" + name + ".webp";
   return <figure className={portrait ? "v6-preview v6-preview-portrait" : "v6-preview"} dir="rtl">
     <figcaption className="v6-preview-bar">
-      <small>Money Coder · V6</small>
+      <small>Money Coder · V7</small>
       <a href={src} target="_blank" rel="noreferrer">عرض الصورة بالحجم الكامل</a>
     </figcaption>
     <Image src={src} {...previewAssets[name]} alt={alt} unoptimized/>

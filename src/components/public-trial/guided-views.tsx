@@ -121,16 +121,16 @@ export function Accounts({ accounts,entries,busy,apply,t,ledger }: {accounts:Acc
   </section>;
 }
 
-export function Periods({state,t,busy,apply}: {state:Trial;t:Translate;busy:boolean;apply:Apply}) {
+export function Periods({state,t,busy,apply,openClose}: {state:Trial;t:Translate;busy:boolean;apply:Apply;openClose:()=>void}) {
   const periods=state.financialPeriods.filter(item=>item.organizationId===state.companyId);
   return <section className="trial-card"><header><div><h2>{t("الفترات المالية","Financial periods")}</h2><p>{t("راجع حالة الأشهر ثم اقفل الفترة بعد مراجعة القيود.","Review monthly status and close a period after checking its entries.")}</p></div></header>
       <div className="trial-table" tabIndex={0}><table><thead><tr><th>{t("الفترة","Period")}</th><th>{t("من","From")}</th><th>{t("إلى","To")}</th><th>{t("الحالة","Status")}</th></tr></thead>
         <tbody>{periods.map(item=><tr key={item.id}><td>{item.name}</td><td dir="ltr">{item.startsAt}</td><td dir="ltr">{item.endsAt}</td><td>{item.status==="OPEN"?t("مفتوحة","Open"):t("مقفلة","Closed")}</td></tr>)}</tbody></table></div>
-      <form className="trial-fields" onSubmit={event=>onForm(event,form=>{
+      {state.intelligence?.[state.companyId]?<button type="button" onClick={openClose}>{t("فتح مركز الإقفال","Open Financial Close")}</button>:<form className="trial-fields" onSubmit={event=>onForm(event,form=>{
         if(window.confirm(t("إقفال الفترة يمنع الترحيل إليها. هل تريد المتابعة؟","Closing prevents new postings in the period. Continue?")))void apply(next=>closePeriod(next,value(form,"period")));
       })}><label>{t("فترة للإقفال","Period to close")}<select name="period" required><option value="">{t("اختر فترة مفتوحة","Choose an open period")}</option>
         {periods.filter(item=>item.status==="OPEN").map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-        <button disabled={busy}>{t("إقفال الفترة","Close period")}</button></form>
+        <button disabled={busy}>{t("إقفال الفترة","Close period")}</button></form>}
       <p>{t("الفترات المقفلة","Closed periods")}: {periods.filter(item=>item.status==="CLOSED").map(item=>item.name).join("، ")||"—"}</p>
   </section>;
 }
