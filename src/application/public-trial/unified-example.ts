@@ -10,10 +10,10 @@ import { confirmBankSettlement, createBankAccount, saveBankStatement } from "./b
 import type { JournalEntry } from "@/domain/demo/types";
 import type { TradeInput } from "./trade-operations";
 
-export function loadUnifiedExample(state: Trial) {
+export function loadUnifiedExample(state: Trial, { includeReferenceCompany = true } = {}) {
   const english = state.locale === "en";
   const label = (ar: string, en: string) => english ? en : ar;
-  if (!state.companies.length) createOrangeExampleCompany(state);
+  if (includeReferenceCompany && !state.companies.length) createOrangeExampleCompany(state);
   const { itemId, warehouseId, branchWarehouseId, supplier, customer } = createInventoryExample(state, "average");
   const company = activeCompany(state)!;
   company.name = label("شركة المدار الافتراضية · V6", "Al Madar Example Company · V6");

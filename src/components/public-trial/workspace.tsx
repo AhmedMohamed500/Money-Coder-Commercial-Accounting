@@ -171,7 +171,7 @@ export function TrialWorkspace() {
     }finally{lock.current=false;setBusy(false);}
   };
   function navigate(view:View,nextReport?:ReportView,template?:string) {
-    setScreen(view);setNavMobile(false);setError("");setUpdated(false);setContext("");setEntryId("");
+    setScreen(view);setNavMobile(false);setGuideMobile(false);setNavQuery("");setError("");setUpdated(false);setContext("");setEntryId("");
     setCommercialId("");setOpenTrade(false);
     if(view==="operations")setOperation(template??"");
     if(view==="reports"){
@@ -181,7 +181,11 @@ export function TrialWorkspace() {
       else setAccount("");
     }
     mark(view,nextReport);
-    requestAnimationFrame(()=>main.current?.focus({preventScroll:true}));
+    requestAnimationFrame(()=>{
+      if(!main.current)return;
+      main.current.focus({preventScroll:true});
+      window.scrollTo({top:0,behavior:"instant"});
+    });
   }
   function mark(view:View,report?:ReportView){
     const visit=visitFor(view,report);
@@ -298,11 +302,9 @@ export function TrialWorkspace() {
           :t("ابدأ من شركة مثال أو ابنِ شركتك خطوة بخطوة، وشوف الأرقام تتغيّر لما ترحّل.","Open an example company or build your own, then watch the numbers change when you post.")}</p></div>
       {!wizard&&<div className="trial-choices">
         <article className="trial-card"><BookOpen aria-hidden/><h2>{t("استكشف شركة مثال","Explore an example company")}</h2>
-          <p>{landingDestination?.view === "inventory"
-            ? t("جرّب مشتريين وبيعًا ببيانات افتراضية، وشوف قيمة المخزون وتكلفة البيع ومطابقتها مع الأستاذ.","Explore two purchases and a sale with fictional data, then reconcile stock and its cost to the ledger.")
-            : t("دليل حسابات جاهز مع قيد افتتاح وبيع ومصروف، وتقارير ناتجة عن الحركات دي.","A working chart, posted opening balances, a sale, an expense and their reports.")}</p>
-          <div className="trial-actions"><button disabled={busy} onClick={()=>startSample()}>{t("ابدأ تجربة سريعة","Start quick trial")}<ArrowLeft aria-hidden/></button>
-            <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true,true)}>{t("افتح شركة V7 المالية","Open the V7 finance example")}</button>
+          <p>{t("شركة المدار جاهزة ببيانات مترابطة للتجارة والمخزون والبنك والأصول والموازنات والتقارير.","Al Madar comes with linked data for trade, inventory, banking, assets, budgets and reports.")}</p>
+          <div className="trial-actions"><button disabled={busy} onClick={()=>startSample(true,true)}>{t("افتح شركة V7 المالية","Open the V7 finance example")}<ArrowLeft aria-hidden/></button>
+            {landingDestination?.view!=="intelligence"&&<button className="trial-secondary" disabled={busy} onClick={()=>startSample()}>{t("ابدأ تجربة سريعة","Start quick trial")}</button>}
             {landingDestination?.view!=="intelligence"&&<button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button>}</div></article>
         <article className="trial-card"><Building2 aria-hidden/><h2>{t("أنشئ شركة تجريبية","Create an example company")}</h2>
           <p>{t("اختار نشاط وسنة مالية، واتعلم تجهيز الحسابات والأرصدة خطوة بخطوة.","Choose an activity and financial year, then learn how to set up balances.")}</p>

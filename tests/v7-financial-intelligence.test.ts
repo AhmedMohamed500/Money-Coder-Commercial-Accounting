@@ -64,6 +64,13 @@ describe("Financial Intelligence V7", () => {
     const state = emptyTrial();
     state.locale = locale;
     loadIntelligenceExample(state);
+    expect(state.companies).toHaveLength(1);
+    const demoId = state.companyId;
+    const receipt = state.documents.find(row => row.kind === "receipt");
+    expect(receipt?.organizationId).toBe(demoId);
+    expect(state.journals.find(row => row.sourceDocumentId === receipt?.id)).toMatchObject({
+      status: "APPROVED", lines: [{ debitMinor: 4_000, creditMinor: 0 }, { debitMinor: 0, creditMinor: 4_000 }],
+    });
     const [rent, advance, salary] = intelligence(state).adjustments;
     expect(adjustmentRows(state, rent)).toMatchObject({ realized: 1_600_000, remaining: 3_200_000 });
     expect(adjustmentRows(state, advance)).toMatchObject({ realized: 1_200_000, remaining: 1_200_000 });
@@ -76,8 +83,10 @@ describe("Financial Intelligence V7", () => {
     expect(payment.lines.some(row=>row.accountId===salary.debitId)).toBe(false);
     expect(sandboxReports(state,"","","position",locale==="en").checks).toMatchObject({ trial:true,position:true });
     expect(closeReadiness(state, "month", jan.through).blockers).toEqual([]);
-    selectCompany(state, state.companies[0].id);
+    createCompany(state, { name: "Separate training book", activity: "Synthetic test", year: 2026, openingDate: jan.from, preset: true });
     expect(intelligence(state).adjustments).toHaveLength(0);
+    selectCompany(state, demoId);
+    expect(intelligence(state).adjustments).toHaveLength(3);
   });
 
   it("rejects overlapping prepaid schedules and preserves every cent across their recognized installments", () => {

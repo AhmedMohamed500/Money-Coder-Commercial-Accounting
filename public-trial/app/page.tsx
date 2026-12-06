@@ -31,7 +31,7 @@ const audiences = [
 ] as const;
 
 const stats = [
-  [Code2, "189", "اختبارًا عامًا ناجحًا"], [Database, "38", "اختبار PostgreSQL ناجحًا"],
+  [Code2, "211", "اختبارًا عامًا ناجحًا"], [Database, "39", "اختبار PostgreSQL ناجحًا"],
   [ClipboardCheck, "100", "بند فاتورة في اختبار محلي"], [Layers, "10,000", "سجل منتج في اختبار محلي"],
   [ChartNoAxesCombined, "100,000", "سطر أستاذ في اختبار محلي"], [LockKeyhole, "0", "وظائف خادم في العرض"],
 ] as const;

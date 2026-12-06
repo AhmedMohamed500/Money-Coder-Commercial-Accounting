@@ -215,8 +215,10 @@ export function addDocument(state: Trial, kind: AttachmentKind) {
   const organizationId = company(state).id;
   if (!["invoice", "receipt"].includes(kind)) fail("DOCUMENT");
   if (state.documents.filter(doc => doc.organizationId === organizationId).length >= 12) fail("LIMIT");
-  state.documents.push({ id: id(), organizationId, kind, createdAt: now() });
+  const document = { id: id(), organizationId, kind, createdAt: now() };
+  state.documents.push(document);
   event(state, organizationId, "SAMPLE_ADDED");
+  return document;
 }
 export function removeDocument(state: Trial, documentId: string) {
   if (!state.documents.some(doc => doc.organizationId === state.companyId && doc.id === documentId) ||

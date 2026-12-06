@@ -20,7 +20,7 @@ export const modules = [
     description: "راجع دليل الحسابات ثم اعتمد القيود ورحّلها لتتحدّث الأرصدة في الأستاذ والميزان والقوائم.",
     points: ["دليل الحسابات والأرصدة الافتتاحية", "مراجعة وترحيل وعكس القيود", "دفتر الأستاذ والميزان والقوائم"] },
   { icon: FileSpreadsheet, id: "excel", title: "Excel Bridge", summary: "استيراد وتحقيق محلي", image: "excel", route: "/trial#bridge" },
-  { icon: UsersRound, id: "office", title: "مكتب المحاسبة", summary: "دفاتر ومراجعات متعددة", image: "pilot-office", route: "/trial#review" },
+  { icon: UsersRound, id: "office", title: "مكتب المحاسبة", summary: "دفاتر ومراجعات متعددة", image: "pilot-office", route: "/trial#office" },
   { icon: ShieldCheck, id: "guardian", title: "Guardian", summary: "ضوابط محاسبية وأدلة", image: "guardian", route: "/trial#guardian" },
 ] as const;
 

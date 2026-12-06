@@ -31,7 +31,7 @@ export function scopedAccount(state: Trial, id: string, type?: AccountClass, nor
   assertFinance(account?.active && account.postingAllowed && (!type || type === account.type) && (!normal || normal === account.normalBalance), "ACCOUNT");
   return account;
 }
-export function financeJournal(state: Trial, date: string, prefix: string, memo: string, rows: { accountId: string; signed: number }[]) {
+export function financeJournal(state: Trial, date: string, prefix: string, memo: string, rows: { accountId: string; signed: number }[], sourceDocumentId?: string) {
   const amounts = new Map<string, number>();
   for (const {accountId, signed} of rows) {
     scopedAccount(state, accountId);
@@ -41,7 +41,7 @@ export function financeJournal(state: Trial, date: string, prefix: string, memo:
     accountId, debit: signed > 0 ? decimal(signed) : "", credit: signed < 0 ? decimal(-signed) : "",
   }));
   assertFinance(lines.length >= 2 && [...amounts.values()].reduce((a, b) => a + b, 0) === 0, "BALANCE");
-  return saveDraft(state, {date, source: "MANUAL", memo, reference: prefix + "-" + crypto.randomUUID(), lines});
+  return saveDraft(state, {date, source: "MANUAL", memo, reference: prefix + "-" + crypto.randomUUID(), lines, sourceDocumentId});
 }
 export function postedAt(state: Trial, entry: JournalEntry, through: string) {
   if (!isLedgerEntry(entry) || entry.date > through) return false;

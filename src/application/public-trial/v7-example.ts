@@ -1,13 +1,13 @@
 import type { JournalEntry } from "@/domain/demo/types";
 import { finalizeBank } from "./bank-reconciliation";
 import { financeBook, financeJournal } from "./finance-book";
-import { activeCompany, saveAccount, transition, type Trial } from "./ledger";
+import { activeCompany, addDocument, saveAccount, transition, type Trial } from "./ledger";
 import { loadUnifiedExample } from "./unified-example";
 import { addAdjustment, approveBudget, createBudget, draftAdjustment, setBudgetLine } from "./v7-planning";
 import { setCashAccounts, setFlowClassification } from "./v7-reporting";
 
 export function loadIntelligenceExample(state: Trial) {
-  loadUnifiedExample(state);
+  loadUnifiedExample(state, { includeReferenceCompany: false });
   const english = state.locale === "en";
   const name = (ar: string, en: string) => english ? en : ar;
   const company = activeCompany(state)!;
@@ -26,6 +26,8 @@ export function loadIntelligenceExample(state: Trial) {
   const salary = create("577", name("مصروف رواتب", "Salary expense"), "EXPENSE");
   const accrued = create("278", name("رواتب مستحقة", "Accrued salaries"), "LIABILITY");
   const book = financeBook(state), branchId = book.branches[0].id, centerId = book.centers[0].id;
+  addDocument(state, "invoice");
+  const receipt = addDocument(state, "receipt");
   setCashAccounts(state, [cash, bank]);
   for (const id of [prepaid, deferred, salary, accrued, revenue, expense]) setFlowClassification(state, "account", id, "operating");
   setFlowClassification(state, "account", capital, "financing");
@@ -44,6 +46,10 @@ export function loadIntelligenceExample(state: Trial) {
   for (const date of ["2026-01-31", "2026-02-28", "2026-03-31", "2026-04-30"]) post(draftAdjustment(state, rent.id, date));
   for (const date of ["2026-01-31", "2026-02-28"]) post(draftAdjustment(state, services.id, date));
   post(draftAdjustment(state, payroll.id, "2026-01-31"));
+  const supplies = financeJournal(state, "2026-02-02", "SUP", name("مستلزمات مكتبية · إيصال تدريبي", "Office supplies · fictional receipt"),
+    [{ accountId: expense, signed: 4_000 }, { accountId: cash, signed: -4_000 }], receipt.id);
+  transition(state, supplies.id, "submit");
+  transition(state, supplies.id, "approve");
   finalizeBank(state, book.statements[0].id, []);
   const budget = createBudget(state, name("موازنة المدار الافتراضية 2026", "Al Madar fictional budget 2026"));
   for (const month of ["2026-01", "2026-02", "2026-03", "2026-04"]) {
