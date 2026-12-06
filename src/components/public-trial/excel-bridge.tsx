@@ -12,6 +12,9 @@ const labels = {
   products: ["الأصناف", "Products"], warehouses: ["المستودعات", "Warehouses"], "opening-stock": ["مخزون افتتاحي", "Opening stock"],
   "customer-opening": ["أرصدة العملاء الافتتاحية", "Customer opening balances"], "supplier-opening": ["أرصدة الموردين الافتتاحية", "Supplier opening balances"],
   "opening-trial": ["ميزان افتتاحي", "Opening trial balance"], "historical-journals": ["قيود تاريخية", "Historical journals"],
+  "v6-assets": ["سجل الأصول والأرصدة الافتتاحية", "Fixed assets and opening amounts"],
+  "v6-branches": ["الفروع", "Branches"], "v6-centers": ["مراكز التكلفة", "Cost centers"],
+  "v6-allocations": ["التوزيعات التحليلية", "Analytical allocations"], "v6-bank-statements": ["كشوف البنك الاصطناعية", "Synthetic bank statements"],
 } as const;
 type Loaded = Awaited<ReturnType<typeof readBridgeFile>>;
 type Reviewed = Pick<ReturnType<typeof reviewBridge>, "errors" | "count" | "drafts" | "debit" | "credit"> & { batch: BridgeImport };
@@ -22,7 +25,7 @@ const save = (blob: Blob, name: string) => {
   setTimeout(() => URL.revokeObjectURL(href), 1000);
 };
 export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; apply?: Apply; busy: boolean; t: Translate;
-  remote?: { preview(batch: BridgeImport): Promise<Omit<Reviewed, "batch">>; stage(batch: BridgeImport): Promise<void> } }) {
+  remote?: { advanced?:boolean; preview(batch: BridgeImport): Promise<Omit<Reviewed, "batch">>; stage(batch: BridgeImport): Promise<void> } }) {
   const [template, setTemplate] = useState<BridgeTemplate>("accounts");
   const [data, setData] = useState<Loaded>();
   const [mapping, setMapping] = useState<Record<string, number>>({});
@@ -82,7 +85,8 @@ export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; a
       <div className="trial-fields">
         <label>{t("نوع الترحيل", "Import template")}<select name="bridgeTemplate" value={template} onChange={event => {
           pending.current++; reset(); setTemplate(event.target.value as BridgeTemplate);
-        }}>{(Object.keys(labels) as BridgeTemplate[]).map(key => <option value={key} key={key}>{localized(t, labels[key])}</option>)}</select></label>
+        }}>{(Object.keys(labels) as BridgeTemplate[]).filter(key=>!remote||remote.advanced||!key.startsWith("v6-"))
+          .map(key => <option value={key} key={key}>{localized(t, labels[key])}</option>)}</select></label>
         <button className="trial-secondary" type="button" onClick={() => download(false)}>{t("تنزيل قالب CSV", "Download CSV template")}</button>
         <button className="trial-secondary" type="button" onClick={() => download(true)}>{t("تنزيل قالب Excel", "Download Excel template")}</button>
         <label>{t("ملف افتراضي", "Fictional file")}<input key={template} type="file" name="bridgeFile" accept=".xlsx,.csv"

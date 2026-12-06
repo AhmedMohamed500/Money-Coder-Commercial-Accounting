@@ -2,6 +2,10 @@ import { commercialBook, runCommercialAction } from "./commercial";
 import { inventoryBatchAdder, inventoryBook, type ItemInput } from "./inventory";
 import { activeCompany, classes, normal, parseAmount, saveAccount, saveDraft, transition, TrialError, type Trial } from "./ledger";
 import { activeLimits } from "./operation-limits";
+import { financeBook } from "./finance-book";
+import { addAsset } from "./fixed-assets";
+import { createBranch, createCostCenter, setLineAnalysis } from "./finance-dimensions";
+import { saveBankStatement, type BankStatement } from "./bank-reconciliation";
 
 export const templates = {
   accounts: ["code", "name", "class"],
@@ -13,6 +17,11 @@ export const templates = {
   "supplier-opening": ["reference", "partyName", "amount", "dueDate"],
   "opening-trial": ["accountCode", "debit", "credit"],
   "historical-journals": ["reference", "date", "memo", "accountCode", "debit", "credit"],
+  "v6-assets": ["name","category","serial","acquired","available","cost","directCosts","residual","months","method","annualRate","fixedAccount","accumulatedAccount","expenseAccount","fundingAccount","branchCode","centerCode","journalReference","openingAccumulated","openingDate"],
+  "v6-branches": ["name","address","manager","warehouseCode","liquidAccount"],
+  "v6-centers": ["name","parentCode","branchCode","manager","budget"],
+  "v6-allocations": ["journalReference","linePosition","effectiveDate","branchCode","centerCode","mode","value","full"],
+  "v6-bank-statements": ["bankAccountCode","from","through","opening","closing","date","reference","description","amount"],
 } as const;
 export type BridgeTemplate = keyof typeof templates;
 export type BridgeImport = { fingerprint: string; template: BridgeTemplate; records: Record<string, string>[] };
@@ -32,6 +41,10 @@ export function reviewBridge(original: Trial, batch: BridgeImport) {
   const pending = new Map<string, { date: string; memo: string; rows: { row: number; accountId: string; debit: string; credit: string }[] }>();
   const opening = batch.template === "opening-trial";
   const stockKeys = new Set<string>();
+  const bankGroups=new Map<string,{row:number;input:Omit<BankStatement,"id"|"rows"|"finalized">&{rows:Omit<BankStatement["rows"][number],"id">[]}}>();
+  const allocations=new Map<string,{row:number;entryId:string;lineId:string;branchId:string;asOf:string;mode:"percent"|"fixed";full:boolean;rows:{centerId:string;value:number}[]}>();
+  const branchCode=(code:string)=>code?(financeBook(state).branches.find(row=>row.code===code&&row.active)?.id??error("V6_BRANCH")):"";
+  const centerCode=(code:string)=>code?(financeBook(state).centers.find(row=>row.code===code&&row.active)?.id??error("V6_ALLOCATION")):"";
   let addProduct: ReturnType<typeof inventoryBatchAdder> | undefined;
   let debit = 0, credit = 0;
   for (const [index, record] of batch.records.entries()) {
@@ -40,6 +53,61 @@ export function reviewBridge(original: Trial, batch: BridgeImport) {
       const field = (name: string) => (record[name] ?? "").trim();
       if (Object.values(record).some(value => /^[=+@\t\r]/.test(value.trim()))) error("BRIDGE_FILE");
       switch (batch.template) {
+        case "v6-branches": {
+          const code=field("warehouseCode");
+          const warehouse=code?(inventoryBook(state)?.warehouses.find(row=>row.code===code)?.id??error("STOCK_SCOPE")):"";
+          createBranch(state,{name:field("name"),address:field("address"),manager:field("manager"),
+            warehouseIds:warehouse?[warehouse]:[],liquidIds:field("liquidAccount")?[account(field("liquidAccount"))]:[]});
+          break;
+        }
+        case "v6-centers":
+          createCostCenter(state,{name:field("name"),parentId:centerCode(field("parentCode")),branchId:branchCode(field("branchCode")),
+            manager:field("manager"),budget:field("budget")?parseAmount(field("budget")):undefined});
+          break;
+        case "v6-assets": {
+          const reference=field("journalReference"), openingDate=field("openingDate");
+          const linked=reference?(state.journals.find(entry=>entry.organizationId===company.id&&entry.reference===reference)?.id??error("V6_LINK")):undefined;
+          const method=field("method");
+          if(method!=="straight"&&method!=="declining"&&method!=="none")throw new TrialError("V6_INPUT");
+          const fixedId=account(field("fixedAccount"));
+          if(!linked&&openingDate&&state.journals.some(entry=>entry.organizationId===company.id&&entry.date===openingDate &&
+            (entry.status==="POSTED"||entry.status==="REVERSED")&&entry.lines.some(line=>line.accountId===fixedId&&line.debitMinor>0)))error("V6_LINK");
+          const asset=addAsset(state,{name:field("name"),category:field("category"),description:"Excel Bridge",serial:field("serial"),
+            acquired:field("acquired"),available:field("available"),acquisition:parseAmount(field("cost")),attributable:parseAmount(field("directCosts")),
+            residual:parseAmount(field("residual")),months:Number(field("months")),method,annualBasisPoints:parseAmount(field("annualRate")),
+            convention:"actual-days",custodian:"",location:"",branchId:branchCode(field("branchCode")),centerId:centerCode(field("centerCode")),
+            fixedId,accumulatedId:account(field("accumulatedAccount")),expenseId:account(field("expenseAccount")),
+            fundingId:linked?"":account(field("fundingAccount")),relatedJournalId:linked,
+            openingAccumulated:parseAmount(field("openingAccumulated")),ledgerDate:openingDate||undefined});
+          if(!linked)asset.entry.reference="V6-IMP-"+batch.fingerprint.slice(0,22)+"-"+row;
+          break;
+        }
+        case "v6-allocations": {
+          const entry=state.journals.find(row=>row.organizationId===company.id&&row.reference===field("journalReference"))??error("ENTRY");
+          const line=entry.lines[Number(field("linePosition"))-1]??error("LINE");
+          const mode=field("mode");
+          if(mode!=="percent"&&mode!=="fixed")throw new TrialError("V6_ALLOCATION");
+          const branchId=branchCode(field("branchCode")),asOf=field("effectiveDate"),full=field("full")==="yes";
+          const group=allocations.get(line.id)??{row,entryId:entry.id,lineId:line.id,branchId,asOf,mode,full,rows:[]};
+          if(group.asOf!==asOf||group.mode!==mode||group.branchId!==branchId||group.full!==full)error("V6_ALLOCATION");
+          group.rows.push({centerId:centerCode(field("centerCode")),value:parseAmount(field("value"))});
+          allocations.set(line.id,group);
+          break;
+        }
+        case "v6-bank-statements": {
+          const accountId=account(field("bankAccountCode"));
+          const bank=financeBook(state).banks.find(row=>row.accountId===accountId)??error("V6_BANK_PARSE");
+          const signed=(value:string)=>value.startsWith("-")?-parseAmount(value.slice(1)):parseAmount(value);
+          const from=field("from"), through=field("through"),opening=signed(field("opening")),closing=signed(field("closing"));
+          const key=[bank.id,from,through].join("/");
+          const group=bankGroups.get(key)??{row,input:{bankId:bank.id,from,through,opening,closing,
+            source:{label:"synthetic-bridge.csv",detectedBank:"",confirmedBankMismatch:false,table:[[...templates["v6-bank-statements"]]]},rows:[]}};
+          if(group.input.opening!==opening||group.input.closing!==closing)error("V6_BANK_BALANCE");
+          group.input.rows.push({date:field("date"),reference:field("reference"),description:field("description"),minor:signed(field("amount"))});
+          group.input.source.table.push([...templates["v6-bank-statements"].map(field)]);
+          bankGroups.set(key,group);
+          break;
+        }
         case "accounts": {
           const kind = classes.find(item => item === field("class").toUpperCase()) ?? error("ACCOUNT_FIELDS");
           saveAccount(state, { code: field("code"), name: field("name"), type: kind, normalBalance: normal[kind], active: true, postable: true });
@@ -112,6 +180,14 @@ export function reviewBridge(original: Trial, batch: BridgeImport) {
         }
       }
     } catch (cause) { errors.push({ row, code: cause instanceof TrialError ? cause.message : "BRIDGE_FILE" }); }
+  }
+  for(const group of allocations.values()) {
+    try {setLineAnalysis(state,{...group,journalId:group.entryId});}
+    catch(cause){errors.push({row:group.row,code:cause instanceof TrialError?cause.message:"BRIDGE_FILE"});}
+  }
+  for(const group of bankGroups.values()) {
+    try {saveBankStatement(state,group.input);}
+    catch(cause){errors.push({row:group.row,code:cause instanceof TrialError?cause.message:"BRIDGE_FILE"});}
   }
   for (const [reference, group] of pending) {
     try {

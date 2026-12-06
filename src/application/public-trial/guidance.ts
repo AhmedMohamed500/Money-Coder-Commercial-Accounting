@@ -5,7 +5,8 @@ import { parseAmount, type EditableLine, type Trial } from "./ledger";
 
 export type Pair = readonly [string, string];
 export type ExperienceMode = "guided" | "professional";
-export type View = "dashboard" | "setup" | "companies" | "settings" | "accounts" | "periods" | "opening" | "operations" | "commercial" | "inventory" | "bridge" | "journal" | "review" | "posting" | "reports" | "documents" | "guardian" | "activity";
+export type View = "dashboard" | "setup" | "companies" | "settings" | "accounts" | "periods" | "opening" | "operations" | "commercial" | "inventory" | "bridge" | "journal" | "review" | "posting" | "reports" | "documents" | "guardian" | "activity"
+  | "assets" | "centers" | "branches" | "banking" | "advanced-guardian";
 export type Visit = "ledger" | "trial" | "statements" | "guardian" | "accounts";
 export const activities = {
   retail: ["التجارة والتجزئة", "Commercial and retail"],

@@ -163,6 +163,17 @@ export default function Landing() {
         <ReportCenter examples={examples}/>
       </div>
     </section>
+    <section className="v6-section v6-wrap" id="advanced-finance" aria-labelledby="advanced-finance-title">
+      <Heading id="advanced-finance-title" title="الإدارة المالية المتقدمة V6"
+        text="جرّب إهلاك الأصول وتحليل المصروفات وتسوية البنك على بيانات اصطناعية. كل قيد مقترح يمر بالمراجعة قبل الترحيل."/>
+      <div className="v6-actions">
+        <TrialLink href="/trial#assets">الأصول الثابتة والإهلاك</TrialLink>
+        <TrialLink href="/trial#centers">مراكز التكلفة</TrialLink>
+        <TrialLink href="/trial#branches">محاسبة الفروع</TrialLink>
+        <TrialLink href="/trial#banking">التسوية البنكية</TrialLink>
+        <TrialLink href="/trial#advanced-guardian">Guardian Advanced</TrialLink>
+      </div>
+    </section>
 
     <section className="v6-section v6-wrap" id="sectors" aria-labelledby="sectors-title">
       <Heading id="sectors-title" title="مناسب لمختلف القطاعات"/>

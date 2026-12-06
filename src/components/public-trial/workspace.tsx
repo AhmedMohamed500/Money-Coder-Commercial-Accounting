@@ -24,6 +24,8 @@ import { localized, messages, statusNames, warning, type Translate } from "./lab
 import { CommercialControls, CommercialWorkspace, type CommercialDispatch } from "./commercial-workspace";
 import { InventoryWorkspace } from "./inventory-workspace";
 import { ExcelBridge } from "./excel-bridge";
+import { AdvancedFinanceSummary, FinanceWorkspace } from "./finance-v6";
+import { runFinanceCommand } from "@/application/public-trial/finance-commands";
 
 const viewNames: Record<View, Pair> = {
   dashboard:["لوحة التحكم","Dashboard"], setup:["رحلة إعداد الشركة","Company setup journey"], companies:["الشركات","Companies"], settings:["إعدادات الشركة","Company settings"],
@@ -33,11 +35,14 @@ const viewNames: Record<View, Pair> = {
   inventory:["المخزون والتكاليف","Inventory and costs"],
   bridge:["ترحيل Excel","Excel Bridge"],
   guardian:["Guardian","Guardian"], activity:["سجل النشاط","Activity log"],
+  assets:["الأصول الثابتة","Fixed assets"], centers:["مراكز التكلفة","Cost centers"], branches:["محاسبة الفروع","Branch accounting"],
+  banking:["التسوية البنكية","Bank reconciliation"], "advanced-guardian":["Guardian Advanced","Guardian Advanced"],
 };
 const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] = [
   {name:["نظرة عامة","Overview"],icon:LayoutDashboard,items:[["dashboard"],["setup"]]},
   {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"],["bridge"]]},
   {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["commercial"],["inventory"],["journal"],["review"],["posting"]]},
+  {name:["الإدارة المالية المتقدمة","Advanced finance"],icon:Layers3,items:[["assets"],["centers"],["branches"],["banking"],["advanced-guardian"]]},
   {name:["التقارير","Reports"],icon:ChartNoAxesCombined,items:[["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
   {name:["الرقابة","Controls"],icon:ShieldCheck,items:[["documents"],["guardian"],["activity"]]},
 ];
@@ -46,6 +51,7 @@ const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
 type Destination={view:View;report?:ReportView;mode?:ExperienceMode;trade?:boolean};
 const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},commercial:{view:"commercial"},review:{view:"review"},
+  assets:{view:"assets"},centers:{view:"centers"},branches:{view:"branches"},banking:{view:"banking"},"advanced-guardian":{view:"advanced-guardian"},
   inventory:{view:"inventory"}, trade:{view:"inventory",trade:true}, bridge:{view:"bridge"},
   posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
   "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
@@ -317,6 +323,9 @@ export function TrialWorkspace() {
             </section>}
           {screen==="accounts"&&<Accounts key={company.id} {...{accounts,entries,busy,apply,t}} ledger={openLedger}/>}
           {screen==="operations"&&<Operations key={company.id} {...{state,accounts,t,busy,navigate}} selected={operation} choose={setOperation} context={setContext} save={addEntry}/>}
+          {(screen==="assets"||screen==="centers"||screen==="branches"||screen==="banking"||screen==="advanced-guardian")&&
+            <FinanceWorkspace key={company.id+screen} section={screen} {...{state,t,busy,openJournal}}
+              dispatch={(command,done)=>{let id="";void apply(next=>{id=runFinanceCommand(next,command);},()=>done?.(id));}}/>}
           {screen==="commercial"&&<CommercialWorkspace key={company.id+":"+commercialId} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial} focusDocument={commercialId}/>}
           {screen==="inventory"&&<InventoryWorkspace key={company.id+":"+openTrade} {...{state,t,busy,openJournal}} dispatch={dispatchCommercial} initialTab={openTrade?"trade":undefined}
             professional={state.guided?.mode==="professional"} loadExample={startStockSample}/>}
@@ -380,6 +389,7 @@ function Dashboard({state,company,accounts,entries,period,periods,mode,english,t
         [t("ملاحظات Guardian","Guardian findings"),findings(state).filter(item=>!period||item.entry.periodId===period).length,"guardian"]] as const).map(([label,count,view])=>
         <button key={view} className="trial-secondary" onClick={()=>navigate(view)}><span><b>{count}</b>{label}</span><ArrowLeft aria-hidden/></button>)}
     </section>
+    <AdvancedFinanceSummary {...{state,t}} through={last?.endsAt??company.year+"-12-31"}/>
     {(mode==="guided"||next)&&<section className="trial-card v2-next"><header><div><h2>{t("تبدأ منين؟","Where do I start?")}</h2>
       <p>{next?localized(t,next[0]):t("الرحلة مكتملة. تابع نشاطك أو راجع التقارير.","The journey is complete. Review activity or explore the reports.")}</p></div>
       <button className="trial-secondary" onClick={()=>navigate(next?.[1]??"setup",next?.[2],incomplete===3?"cash-sale":incomplete===4?"expense":undefined)}>

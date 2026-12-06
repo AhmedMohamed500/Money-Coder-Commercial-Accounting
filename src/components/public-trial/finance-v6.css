@@ -1,0 +1,27 @@
+.finance-v6 { display:grid; gap:1.25rem; min-width:0; color:#252631; }
+.finance-v6 .trial-card { min-width:0; margin-block:0; }
+.finance-v6 h3 { margin-block:1.25rem .6rem; }
+.finance-v6 label { display:grid; min-width:0; gap:.35rem; }
+.finance-v6 input[type="checkbox"] { width:auto; display:inline-block; justify-self:start; }
+.finance-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11.5rem),1fr)); align-items:end; gap:.8rem 1rem; margin-block:.75rem; }
+.finance-fields :is(input,select,textarea) { min-width:0; max-width:100%; }
+.finance-form { margin-block:1rem; }
+.finance-form p[role="alert"] { color:#a02918; }
+.finance-table { overflow:auto; margin-block:.7rem 1rem; border:1px solid #ede5df; border-radius:.75rem; }
+.finance-table table { border-collapse:collapse; width:100%; min-width:35rem; }
+.finance-table :is(th,td) { padding:.68rem .8rem; text-align:start; border-bottom:1px solid #f1e8e1; }
+.finance-table th { background:#fff6eb; color:#71300f; font-size:.9rem; }
+.finance-table tr:nth-child(even) td { background:#fffcf8; }
+.finance-table tbody tr:last-child td { border-bottom:0; }
+.finance-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.75rem; margin-block:1rem; }
+.finance-metrics > div { border:1px solid #f1e1d4; border-inline-start:.2rem solid #d86a24; background:#fffaf4; border-radius:.7rem; padding:.75rem; }
+.finance-metrics dt { color:#604b40; font-size:.91rem; }
+.finance-metrics dd { margin:.3rem 0 0; font-size:1.18rem; font-weight:750; font-variant-numeric:tabular-nums; }
+.finance-v6 details { padding:.65rem .2rem; border-top:1px solid #f1e8e1; }
+.finance-v6 summary { cursor:pointer; color:#88370b; font-weight:700; }
+@media print {
+  body:has(.finance-v6) :is(nav,aside,.trial-actions,.finance-form,.finance-fields,button,.finance-print-hide) { display:none !important; }
+  .finance-v6 .finance-table { overflow:visible; }
+  .finance-v6 .finance-table table { min-width:0; }
+  .finance-v6 .trial-card { box-shadow:none; break-inside:avoid; }
+}
