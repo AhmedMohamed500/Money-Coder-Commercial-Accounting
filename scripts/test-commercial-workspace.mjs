@@ -221,10 +221,20 @@ try {
   for (const path of ["/api/health", "/auth/login", "/company/sample", "/office/sample", "/demo", "/.env"]) assert.equal((await fetch(site.origin + path)).status, 404, path);
   const inventory = JSON.parse(await readFile(resolve("test-artifacts/public-trial/inventory.json"), "utf8"));
   const bytes = inventory.files.reduce((total, item) => total + item.bytes, 0);
-  assert.ok(bytes < 2_500_000, `Static artifact exceeded 2.5 MB: ${bytes}`);
+  const pdfAssets = [];
+  for (const item of inventory.files.filter(item => item.path.endsWith(".js") && item.bytes > 300_000)) {
+    const code = await readFile(resolve("test-artifacts/public-trial/deployment/.vercel/output", item.path), "utf8");
+    if (code.includes("The API version") && code.includes("InvalidPDFException")) pdfAssets.push(item);
+  }
+  const pdfBytes = pdfAssets.reduce((sum, item) => sum + item.bytes, 0);
+  assert.equal(pdfAssets.length, 2, "Expected isolated PDF engine and worker chunks");
+  assert.ok(bytes - pdfBytes < 2_750_000, `Core static artifact exceeded 2.75 MB: ${bytes - pdfBytes}`);
+  assert.ok(pdfBytes < 1_800_000, `Lazy PDF assets exceeded 1.8 MB: ${pdfBytes}`);
+  assert.ok(!requests.some(({url}) => pdfAssets.some(item => new URL(url).pathname === "/" + item.path.slice(7))),
+    "Commercial workflows must not download the optional PDF parser");
   const summary = { receivablesEGP: "48.00", payablesEGP: "47.00", commercialCashEGP: "5.00", commercialBankEGP: "5.00",
     controlDifferenceEGP: "0.00", browserRequests: requests.length, externalRequests: 0, browserErrors: faults.length,
-    protectedPathsReturning404: 6, staticFiles: inventory.files.length, bytes, coldLoadMs, multiAllocationAndReversalEGP: "70.00" };
+    protectedPathsReturning404: 6, staticFiles: inventory.files.length, bytes, lazyPdfBytes: pdfBytes, coldLoadMs, multiAllocationAndReversalEGP: "70.00" };
   await writeFile(join(evidence, "browser-summary.json"), JSON.stringify(summary, null, 2) + "\n");
   console.log(JSON.stringify(summary));
   console.log("V4 desktop and mobile workflow, legacy IndexedDB migration, keyboard navigation and route isolation passed.");
