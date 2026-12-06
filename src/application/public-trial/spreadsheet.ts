@@ -48,15 +48,20 @@ const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const pkg = "http://schemas.openxmlformats.org/package/2006/relationships";
 export const csvTemplate = (columns: string[]) => "\ufeff" + columns.map(value => '"' + value.replaceAll('"', '""') + '"').join(",") + "\r\n";
 
-export function spreadsheetTemplate(columns: string[], name: string) {
-  const cells = columns.map((column, index) => '<c r="' + String.fromCharCode(65 + index) + '1" t="inlineStr"><is><t>' + escape(column) + "</t></is></c>").join("");
+export function spreadsheetTemplate(columns: string[], name: string, data: string[][] = []) {
+  const rows = [columns, ...data].map((row, rowIndex) => {
+    const number = rowIndex + 1;
+    const cells = row.map((cell, index) => '<c r="' + String.fromCharCode(65 + index) + number +
+      '" t="inlineStr"><is><t>' + escape(cell) + "</t></is></c>").join("");
+    return '<row r="' + number + '">' + cells + "</row>";
+  }).join("");
   const files: Record<string, string> = {
     "[Content_Types].xml": '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
     "_rels/.rels": '<Relationships xmlns="' + pkg + '"><Relationship Id="rId1" Type="' + rel + '/officeDocument" Target="xl/workbook.xml"/></Relationships>',
     "xl/workbook.xml": '<workbook xmlns="' + main + '" xmlns:r="' + rel + '"><sheets><sheet name="' + escape(name) + '" sheetId="1" r:id="rId1"/></sheets></workbook>',
     "xl/_rels/workbook.xml.rels": '<Relationships xmlns="' + pkg + '"><Relationship Id="rId1" Type="' + rel + '/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
     "xl/worksheets/sheet1.xml": '<worksheet xmlns="' + main + '"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="' +
-      columns.length + '" width="24" customWidth="1"/></cols><sheetData><row r="1">' + cells + "</row></sheetData></worksheet>",
+      columns.length + '" width="24" customWidth="1"/></cols><sheetData>' + rows + "</sheetData></worksheet>",
   };
   return zipSync(Object.fromEntries(Object.entries(files).map(([key, value]) => [key, strToU8(value)])));
 }

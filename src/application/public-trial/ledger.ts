@@ -6,6 +6,8 @@ import type { CompanyCommercialBook } from "./commercial-types";
 import type { InventoryBook } from "./inventory";
 import type { BridgeHistory } from "./excel-bridge";
 import { operationLimits } from "./operation-limits";
+import { financeBook, type FinanceBook } from "./finance-book";
+import { ensureAssetJournalAction } from "./fixed-assets";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -19,6 +21,7 @@ export type Trial = LedgerState & {
   commercial?: Record<string, CompanyCommercialBook>;
   inventory?: Record<string, InventoryBook>;
   bridge?: Record<string, BridgeHistory[]>;
+  finance?: Record<string, FinanceBook>;
 };
 export const emptyTrial = (): Trial => ({ version: 1, revision: 0, companyId: "", locale: "ar", companies: [], documents: [], history: [], acknowledgements: [], accounts: [], financialPeriods: [], journals: [] });
 export const classes = ["ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE"] as const;
@@ -132,6 +135,9 @@ function validate(state: Trial, entry: JournalEntry) {
 export function saveDraft(state: Trial, input: DraftInput) {
   const organizationId = company(state).id;
   const original = input.id ? journal(state, input.id) : undefined;
+  if (original && (financeBook(state).assetEvents.some(row => row.journalId === original.id) ||
+    financeBook(state).bankAdjustments.some(row => row.journalId === original.id) ||
+    original.reference.startsWith("BRT-"))) fail("V6_LINK");
   if (original && (original.status !== "DRAFT" || original.source !== input.source)) fail("STATUS");
   if (!original && state.journals.filter(entry => entry.organizationId === organizationId).length >= 1000) fail("LIMIT");
   if (!field(input.reference, 42) || !field(input.memo, 240) || input.lines.length < 2 ||
@@ -163,6 +169,11 @@ export function transition(state: Trial, journalId: string, action: JournalActio
   if (action !== "return") validate(state, entry);
   if (action === "post" && entry.reversalOfId) {
     const original = journal(state, entry.reversalOfId);
+    ensureAssetJournalAction(state, entry.id, action);
+    const finance = financeBook(state);
+    if (finance.settlements.some(item => item.ledger.some(row => original.lines.some(line => line.id === row.id))) ||
+      finance.bankAdjustments.some(row => row.journalId === original.id &&
+        finance.statements.some(statement => statement.id === row.statementId && statement.finalized))) fail("V6_BANK_MATCH");
     if (original.status !== "POSTED" || original.reversedById) fail("REVERSAL");
     original.reversedById = entry.id;
     original.reversedAt = now();
