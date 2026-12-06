@@ -3,6 +3,8 @@ import { db } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { currencies, toMinor, type PilotCommand } from "@/application/pilot/contracts";
 import { pilotCapabilities, PilotError } from "@/lib/pilot-access";
+import { guardFinanceJournal } from "./pilot-finance-journal";
+import { assertCompanyWideBranchAccess } from "./pilot-finance-access";
 
 const zero = BigInt(0);
 type Tx = Prisma.TransactionClient;
@@ -65,6 +67,7 @@ export async function executePilotCommand(scope: Scope, command: PilotCommand) {
     // A tenant-scoped lock serializes period, account, attachment and posting changes.
     await lockPilotCompany(tx, organizationId);
     const grants = await pilotCapabilities(tx, actorUserId, organizationId);
+    await assertCompanyWideBranchAccess(tx, organizationId, actorUserId);
     const action = command.action;
     const control = ["setup", "period", "close", "account", "accountState", "post", "reverse"].includes(action);
     const review = ["approve", "reject", "documentReview"].includes(action);
@@ -147,6 +150,7 @@ export async function executePilotCommand(scope: Scope, command: PilotCommand) {
       }
       const draft = await tx.pilotJournal.findUnique({ where: key(organizationId, command.journalId) });
       if (!draft) return reject("NOT_FOUND", 404);
+      await guardFinanceJournal(tx, organizationId, draft.id, "edit", actorUserId, !grants.directMembership);
       if (await tx.pilotCommercialDocument.findUnique({ where: { organizationId_journalId: { organizationId, journalId: draft.id } }, select: { id: true } })) return reject("COMMERCIAL_WORKFLOW");
       if (draft.createdById !== actorUserId) return reject("FORBIDDEN", 403);
       if (!["DRAFT", "REJECTED"].includes(draft.status) || draft.reversalOfId || draft.version !== command.version) return reject("STALE_JOURNAL");
@@ -162,6 +166,7 @@ export async function executePilotCommand(scope: Scope, command: PilotCommand) {
     if (!entry) return reject("NOT_FOUND", 404);
     if (await tx.pilotCommercialDocument.findUnique({ where: { organizationId_journalId: { organizationId, journalId: entry.id } }, select: { id: true } })) return reject("COMMERCIAL_WORKFLOW");
     if (action === "reverse") {
+      await guardFinanceJournal(tx, organizationId, entry.id, "reverse", actorUserId, !grants.directMembership);
       if (entry.status !== "POSTED" || entry.reversalOfId) return reject("NOT_REVERSIBLE");
       const date = asDate(command.date);
       const existing = await tx.pilotJournal.findFirst({ where: { organizationId, reversalOfId: entry.id, status: { not: "REJECTED" } } });
@@ -192,6 +197,9 @@ export async function executePilotCommand(scope: Scope, command: PilotCommand) {
       await validateLines(tx, organizationId, entry.lines, true);
     }
     if (action === "post" && (!entry.reviewedById || entry.reviewedById === entry.createdById)) return reject("APPROVAL_REQUIRED");
+    await guardFinanceJournal(tx, organizationId, entry.id, "workflow", actorUserId, !grants.directMembership);
+    if (entry.reversalOfId) await guardFinanceJournal(tx, organizationId, entry.reversalOfId,
+      action === "post" ? "reverse" : "workflow", actorUserId, !grants.directMembership);
     const status = action === "submit" ? "SUBMITTED" : action === "approve" ? "APPROVED" : action === "reject" ? "REJECTED" : "POSTED";
     const updated = await tx.pilotJournal.update({ where: key(organizationId, entry.id), data: {
       status, version: { increment: 1 },

@@ -73,6 +73,18 @@ export function PilotCommercialOffice({ office, officeId, english }: { office: O
           {client.inventory ? " · " + t("حسابات مخزون بفروق", "Inventory accounts with differences") + " " + client.inventory.differences : ""}</span>
       </li>)}</ul></section>}
     {selected && <>
+      {selected.advancedFinance&&<section className="trial-card">
+        <h2>{t("رقابة V6 لمكتب المحاسبة","V6 accounting office controls")}</h2>
+        <div className="trial-metrics v4-kpis">
+          {[[t("صافي الأصول","Net fixed assets"),decimal(selected.advancedFinance.fixedNet)+" EGP"],
+            [t("دفعات إهلاك قيد المراجعة","Depreciation awaiting review"),selected.advancedFinance.depreciationPending],
+            [t("مراكز التكلفة","Cost centers"),selected.advancedFinance.centers],
+            [t("الفروع","Branches"),selected.advancedFinance.branches],
+            [t("كشوف بنك مفتوحة","Open bank statements"),selected.advancedFinance.bankOpen],
+            [t("نتائج Guardian","Guardian findings"),selected.advancedFinance.findings]].map(([label,value])=>
+              <div key={label}>{label}<strong><bdi>{value}</bdi></strong></div>)}
+        </div>
+      </section>}
       <section className="trial-card"><h2>{t("ملخص الشركة", "Company summary")}</h2>
         <p>{t("المحاسبون المعيّنون", "Assigned accountants")} · {selected.staff.join("، ")}</p>
         {selected.currency && <div className="trial-metrics v4-kpis">{[[t("إيرادات", "Revenue"), selected.financial.revenue], [t("مصروفات", "Expenses"), selected.financial.expenses],

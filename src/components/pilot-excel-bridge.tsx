@@ -61,7 +61,7 @@ export function PilotExcelBridge({ id, state, refresh, t }: { id: string; state:
   }
   return <>
     {data?.grants.draft && <ExcelBridge state={state} t={t} busy={busy}
-      remote={{ preview: async batch => await command({ action: "preview", batch }) as Preview, stage }}/>}
+      remote={{ advanced: data.advanced, preview: async batch => await command({ action: "preview", batch }) as Preview, stage }}/>}
     <section className="trial-card"><h2>{t("دفعات ترحيل Pilot", "Pilot import batches")}</h2>
       {error && <p role="alert">{messages[error] ? localized(t, messages[error]) : error}</p>}
       {updated && <p role="status">{t("تم تحديث الدفعة.", "Import batch updated.")}</p>}

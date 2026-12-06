@@ -3,6 +3,7 @@ import { moneyString, type ReportKind } from "@/application/pilot/contracts";
 import { db } from "@/lib/db";
 import { pilotCapabilities, PilotError } from "@/lib/pilot-access";
 import { assertFullWarehouseLedger } from "@/lib/pilot-stock-access";
+import { assertCompanyWideBranchAccess } from "@/lib/pilot-finance-access";
 
 const zero = BigInt(0);
 const day = (date: Date) => date.toISOString().slice(0, 10);
@@ -17,6 +18,7 @@ const pageSize = 500;
 export async function readPilotWorkspace(userId: string, organizationId: string, filter: Filter) {
   return db.$transaction(async tx => {
     const grants = await pilotCapabilities(tx, userId, organizationId);
+    await assertCompanyWideBranchAccess(tx,organizationId,userId);
     await assertFullWarehouseLedger(tx, organizationId, userId, !grants.directMembership);
     const [book, documents] = await Promise.all([
       tx.pilotBook.findUnique({ where: { organizationId }, include: {

@@ -13,6 +13,9 @@ import { lockPilotCompany } from "./pilot-accounting";
 import { PilotError, pilotCapabilities, pilotEnabled } from "./pilot-access";
 import { loadCommercialPilot, persistDocument } from "./pilot-commercial";
 import { canReadFullInventory } from "./pilot-stock-access";
+import { assertCompanyWideBranchAccess, pilotFinanceEnabled } from "./pilot-finance-access";
+import { loadFinanceLedger } from "./pilot-finance";
+import { financeBook } from "@/application/public-trial/finance-book";
 
 const templateNames = Object.keys(templates) as BridgeImport["template"][];
 const batch = z.strictObject({
@@ -88,6 +91,7 @@ async function saveImportedDrafts(tx: Tx, scope: Scope, before: Trial, after: Tr
 
 async function load(tx: Tx, scope: Scope) {
   const { organization, ...grants } = await pilotCapabilities(tx, scope.actorUserId, scope.organizationId);
+  await assertCompanyWideBranchAccess(tx, scope.organizationId, scope.actorUserId);
   const { state } = await loadCommercialPilot(tx, scope.organizationId, organization.tradeName || organization.legalName);
   if (!commercialBook(state)) fail("COMMERCIAL_SETUP");
   if (!canReadFullInventory(state, scope.actorUserId, !grants.directMembership)) fail("WAREHOUSE_FORBIDDEN", 403);
@@ -96,11 +100,17 @@ async function load(tx: Tx, scope: Scope) {
 export function readPilotImports(scope: Scope) {
   return db.$transaction(async tx => {
     const { grants } = await load(tx, scope);
-    return { grants, viewerId: scope.actorUserId, batches: await tx.pilotImportBatch.findMany({
+    return { grants, viewerId: scope.actorUserId, advanced: pilotFinanceEnabled()&&grants.directMembership, batches: await tx.pilotImportBatch.findMany({
       where: { organizationId: scope.organizationId }, orderBy: { createdAt: "desc" }, take: 60,
       select: { id: true, authorId: true, reviewerId: true, status: true, version: true, createdAt: true, fingerprint: true, summary: true },
     }) };
   }, { isolationLevel: "RepeatableRead", timeout: 15000 });
+}
+
+async function advancedProjection(tx:Tx,state:Trial,template:BridgeImport["template"],direct:boolean) {
+  if(!template.startsWith("v6-"))return;
+  if(!pilotFinanceEnabled()||!direct)fail("NOT_FOUND",404);
+  await loadFinanceLedger(tx,state);
 }
 
 export async function executePilotImport(scope: Scope, command: z.infer<typeof bridgeCommand>) {
@@ -112,6 +122,7 @@ export async function executePilotImport(scope: Scope, command: z.infer<typeof b
       if ("batch" in command) {
         if (!grants.draft) fail("FORBIDDEN", 403);
         const input = command.batch;
+        await advancedProjection(tx,state,input.template,grants.directMembership);
         const stored = await tx.pilotImportBatch.findUnique({ where: { organizationId_fingerprint: { organizationId, fingerprint: input.fingerprint } } });
         if (stored) {
           if (command.action === "stage" && stored.authorId === actorUserId && digest(stored.payload) === digest(input)) {
@@ -136,6 +147,7 @@ export async function executePilotImport(scope: Scope, command: z.infer<typeof b
       if (command.action === "approve" && row.status === "APPROVED" && row.reviewerId === actorUserId) return { id: row.id, replay: true };
       if (row.version !== command.version) fail("STALE");
       const input = batch.parse(row.payload);
+      await advancedProjection(tx,state,input.template,grants.directMembership);
       if (command.action === "reject") {
         if (row.status !== "STAGED" && row.status !== "APPROVED") fail("STATUS");
         await tx.pilotImportBatch.update({ where: key(organizationId, row.id), data: { status: "REJECTED", reviewerId: actorUserId, version: { increment: 1 } } });
@@ -150,7 +162,12 @@ export async function executePilotImport(scope: Scope, command: z.infer<typeof b
           if (row.status !== "APPROVED" || reviewerId === row.authorId) fail("APPROVAL_REQUIRED");
           const { grants: reviewer } = await load(tx, { ...scope, actorUserId: reviewerId });
           if (!reviewer.review) fail("APPROVAL_REQUIRED");
+          if(input.template.startsWith("v6-")&&!reviewer.directMembership)fail("APPROVAL_REQUIRED");
           await saveImportedDrafts(tx, scope, state, result.state);
+          if(input.template.startsWith("v6-")) {
+            const values={book:json(financeBook(result.state)),revision:state.revision+1};
+            await tx.pilotFinanceBook.upsert({where:{organizationId},create:{organizationId,...values},update:values});
+          }
           await tx.pilotImportBatch.update({ where: key(organizationId, row.id), data: { status: "COMMITTED",
             committerId: actorUserId, committedAt: new Date(), version: { increment: 1 } } });
         }

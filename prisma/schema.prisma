@@ -357,6 +357,15 @@ model PilotBook {
   periods        PilotPeriod[]
   journals       PilotJournal[]
   commercial     PilotCommercialBook?
+  advancedFinance PilotFinanceBook?
+}
+
+model PilotFinanceBook {
+  organizationId String    @id @db.Uuid
+  revision       Int       @default(0)
+  book           Json
+  updatedAt      DateTime  @updatedAt
+  pilot          PilotBook @relation(fields: [organizationId], references: [organizationId], onDelete: Restrict, map: "PilotFinanceBook_pilot_fkey")
 }
 
 model PilotAccount {

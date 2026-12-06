@@ -11,6 +11,8 @@ import { db } from "./db";
 import { writeAudit } from "./audit";
 import { lockPilotCompany } from "./pilot-accounting";
 import { pilotCapabilities, PilotError } from "./pilot-access";
+import { assertCompanyWideBranchAccess } from "./pilot-finance-access";
+import { guardFinanceJournal } from "./pilot-finance-journal";
 import { authorizeStockCommand, canReadFullInventory, warehousePermissions } from "./pilot-stock-access";
 import { organizationGrants } from "./auth";
 import { operationLimits } from "@/application/public-trial/operation-limits";
@@ -109,6 +111,7 @@ export async function loadCommercialPilot(tx: Tx, organizationId: string, name: 
 export async function readCommercialPilot(userId: string, organizationId: string) {
   return db.$transaction(async tx => {
     const { organization, ...grants } = await pilotCapabilities(tx, userId, organizationId);
+    await assertCompanyWideBranchAccess(tx,organizationId,userId);
     const { state, pilot, mine, orderActors } = await loadCommercialPilot(tx, organizationId, organization.tradeName || organization.legalName);
     if (!canReadFullInventory(state, userId, !grants.directMembership)) return fail("WAREHOUSE_VIEW_RESTRICTED", 403);
     const directMembers = grants.control ? await tx.organizationMembership.findMany({ where: {
@@ -131,6 +134,7 @@ export async function readCommercialPilot(userId: string, organizationId: string
 export async function readWarehouseStock(userId: string, organizationId: string, warehouseId: string) {
   return db.$transaction(async tx => {
     const { organization, directMembership } = await pilotCapabilities(tx, userId, organizationId);
+    await assertCompanyWideBranchAccess(tx,organizationId,userId);
     const { state } = await loadCommercialPilot(tx, organizationId, organization.tradeName || organization.legalName);
     const book = inventoryBook(state), warehouse = book?.warehouses.find(row => row.id === warehouseId);
     if (!book || !warehouse) return fail("NOT_FOUND", 404);
@@ -146,6 +150,7 @@ export async function readWarehouseStock(userId: string, organizationId: string,
 export async function readWarehouseMenu(userId: string, organizationId: string) {
   return db.$transaction(async tx => {
     const { organization, directMembership } = await pilotCapabilities(tx, userId, organizationId);
+    await assertCompanyWideBranchAccess(tx,organizationId,userId);
     const { state } = await loadCommercialPilot(tx, organizationId, organization.tradeName || organization.legalName);
     const book = inventoryBook(state);
     const grants = warehousePermissions(state, userId, !directMembership);
@@ -188,6 +193,7 @@ export async function executeCommercialPilot(scope: Scope, payload: Payload) {
     return await db.$transaction(async tx => {
       await lockPilotCompany(tx, organizationId);
       const grants = await pilotCapabilities(tx, actorUserId, organizationId);
+      await assertCompanyWideBranchAccess(tx,organizationId,actorUserId);
       const step = action === "stock-transition" ? command.step : action;
       const controlAction = ["initialize", "upgrade", "tax", "settlement-tax", "post", "stock-setup", "stock-limits", "stock-warehouse", "stock-active", "stock-access", "trade-setup", "trade-order-stage"].includes(step);
       const reviewAction = step === "approve" || step === "return";
@@ -228,6 +234,10 @@ export async function executeCommercialPilot(scope: Scope, payload: Payload) {
       const previousEventCount = inventoryBook(state)?.events.length ?? 0;
       const id = runCommercialAction(state, command);
       const book = commercialBook(state)!;
+      const resulting=book.documents.find(item=>item.id===id);
+      const reverseSource=resulting?.reversalOfId&&book.documents.find(item=>item.id===resulting.reversalOfId);
+      if(reverseSource&&(action==="create"||action==="post"))
+        await guardFinanceJournal(tx,organizationId,reverseSource.journalId,"reverse",actorUserId,!grants.directMembership);
       let journalId = before?.journalId;
       if (action === "initialize" || action === "upgrade" || action === "stock-setup" || action === "trade-setup") {
         const added = state.accounts.filter(item => !previousAccounts.has(item.id));

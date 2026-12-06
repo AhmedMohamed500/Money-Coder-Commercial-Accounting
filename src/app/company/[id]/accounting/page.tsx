@@ -6,6 +6,7 @@ import { PilotWorkspace } from "@/components/pilot-workspace";
 import { readPilotWorkspace } from "@/lib/pilot-reporting";
 import { PilotError, pilotEnabled } from "@/lib/pilot-access";
 import { reportFilters } from "@/application/pilot/contracts";
+import { pilotFinanceEnabled } from "@/lib/pilot-finance-access";
 
 export default async function PilotPage({ params, searchParams }: {
   params: Promise<{ id: string }>;
@@ -27,6 +28,8 @@ export default async function PilotPage({ params, searchParams }: {
       {query.lang === "en" ? "View assigned warehouses" : "عرض المستودعات المصرح بها"}</a>
   </section></DashboardShell>;
   return <DashboardShell user={user}>
+    {pilotFinanceEnabled()&&<a className="btn-secondary" href={`/company/${id}/accounting/advanced?lang=${query.lang==="en"?"en":"ar"}`}>
+      {query.lang==="en"?"Advanced financial management":"الإدارة المالية المتقدمة"}</a>}
     <PilotWorkspace key={`${id}:${query.lang}:${query.report}:${query.period}:${query.account}:${query.journal}:${query.after}`}
       data={data} filter={parsed.data} english={query.lang === "en"} />
   </DashboardShell>;

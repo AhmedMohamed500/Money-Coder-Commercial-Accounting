@@ -14,6 +14,11 @@ import { canReadFullInventory, canReviewStockDocument, canViewStockDocument } fr
 import { tradeControls } from "@/application/public-trial/trade-controls";
 import { pilotBridgeEnabled } from "./pilot-excel-bridge";
 import { intersectPermissions, mergePermissions } from "./permissions";
+import { pilotFinanceEnabled } from "./pilot-finance-access";
+import { loadFinanceLedger } from "./pilot-finance";
+import { financeBook } from "@/application/public-trial/finance-book";
+import { assetPosition } from "@/application/public-trial/fixed-assets";
+import { financeFindings } from "@/application/public-trial/finance-controls";
 
 type Tx = Prisma.TransactionClient;
 const fail = (code: string, status = 404): never => { throw new PilotError(code, status); };
@@ -67,6 +72,21 @@ export async function readCommercialOffice(userId: string, officeId: string) {
         return !state || !doc || canViewStockDocument(state, userId, doc, true);
       };
       const today = new Date().toISOString().slice(0, 10);
+      let advancedFinance = null;
+      if (pilotFinanceEnabled() && fullWarehouseRead && state && through && link.review &&
+          await tx.pilotFinanceBook.count({ where: { organizationId } })) {
+        await loadFinanceLedger(tx, state);
+        const finance = financeBook(state);
+        if(!finance.branchScopes?.[userId])advancedFinance = {
+          fixedNet: finance.assets.reduce((sum, asset) => sum + assetPosition(state, asset, through).net, 0),
+          assets: finance.assets.length, centers: finance.centers.length, branches: finance.branches.length,
+          bankOpen: finance.statements.filter(row => !row.finalized).length,
+          depreciationPending: new Set(finance.assetEvents.filter(row => row.kind === "depreciation" &&
+            state.journals.some(entry => entry.id === row.journalId && ["DRAFT", "PENDING_APPROVAL", "APPROVED"].includes(entry.status)))
+            .map(row => row.journalId)).size,
+          findings: financeFindings(state, state.companies[0].openingDate, through).length,
+        };
+      }
       const classes = new Map(pilot?.accounts.map(item => [item.id, item.class]) ?? []);
       const zero = BigInt(0);
       let revenue = zero, expenses = zero, assets = zero, liabilities = zero;
@@ -81,7 +101,7 @@ export async function readCommercialOffice(userId: string, officeId: string) {
       return { ...link, today, staff: staff.map(row => row.membership.user.displayName), staffOptions: staff.map(row => ({ id: row.userId, name: row.membership.user.displayName })),
         unposted, periods: state?.financialPeriods.map(row => ({ id: row.id, name: row.name, status: row.status })) ?? [],
         inventory: inventory ? { value: inventory.value, differences: inventory.reconciliation.filter(row => row.difference !== 0).length, findings: inventoryIssues } : null,
-        trade,
+        trade, advancedFinance,
         unreviewedImports: fullWarehouseRead ? unreviewedImports : null,
         overdue: fullWarehouseRead ? report?.invoices.filter(item => visible(item.document.id) && item.open > 0 && item.document.dueDate && item.document.dueDate < today).map(item => ({
           id: item.document.id, reference: item.document.reference, dueDate: item.document.dueDate!, open: item.open,
