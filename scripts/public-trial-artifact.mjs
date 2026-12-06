@@ -3,7 +3,7 @@ import { join, relative, sep } from "node:path";
 import assert from "node:assert/strict";
 
 const pages = /^(?:index|trial|404)\.html$/;
-const staticAsset = /^_next\/static\/[\w/$.-]+\.(?:js|css|woff2?|png|webp|svg)$/;
+const staticAsset = /^_next\/static\/[\w/$.-]+\.(?:m?js|css|woff2?|png|webp|svg)$/;
 const samples = /^(?:landing\/(?:light-v3-architecture|hero-office-v3|orange-enterprise-office(?:-clear)?|orange-sector-(?:retail|services|contracting|restaurants|offices))\.webp|connected\/(?:accounts|dashboard|excel|guardian|inventory|pilot-office|purchase|reports|sales)\.webp|(?:brand-icon|sample-(?:receipt|invoice))\.svg)$/;
 const appServerMarkers = /(?:DATABASE_URL|DIRECT_URL|NEON_API_KEY|VERCEL_TOKEN|PrismaClient|\/api\/auth\/|\/api\/guardian\/|postgres(?:ql)?:\/\/|\.vercel\.app\/api\/)/;
 const resolvers = [["^/$", "/index.html"], ["^/trial/?$", "/trial.html"]];
@@ -29,7 +29,7 @@ export function verifyArtifact(output) {
         continue;
       }
       assert.ok(entry.isFile() && (pages.test(path) || staticAsset.test(path) || samples.test(path)), "Unexpected asset: " + path);
-      if (/\.(js|html|txt|svg|css)$/.test(path)) assert.doesNotMatch(readFileSync(file, "utf8"), appServerMarkers, "Server marker in " + path);
+      if (/\.(m?js|html|txt|svg|css)$/.test(path)) assert.doesNotMatch(readFileSync(file, "utf8"), appServerMarkers, "Server marker in " + path);
     }
   }
   verify(root);

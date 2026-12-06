@@ -45,6 +45,7 @@
     "lucide-react": "latest",
     "next": "16.4.6",
     "nodemailer": "latest",
+    "pdfjs-dist": "6.5.438",
     "react": "19.1.1",
     "react-dom": "19.1.1",
     "react-hook-form": "latest",
