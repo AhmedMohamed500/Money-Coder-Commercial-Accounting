@@ -109,7 +109,7 @@ function DashboardPreview({ frame, stage }: { frame: ConnectedWorkflow[number]; 
   const nav = [[LayoutDashboard, "الرئيسية"], [ShoppingCart, "المشتريات"], [FileText, "المبيعات"], [Warehouse, "المخزون"], [BookOpen, "المحاسبة"], [ChartNoAxesCombined, "التقارير"]] as const;
   const current = [1, 3, 1, 4, 3, 5][stage];
   return <div className="v6-dash" dir="rtl">
-    <div className="v6-dash-bar"><Brand subtitle="V5.2+ · المحاسبة التجارية"/><span><PanelTop aria-hidden="true"/> بيانات افتراضية</span></div>
+    <div className="v6-dash-bar"><Brand subtitle="V6 · المحاسبة التجارية"/><span><PanelTop aria-hidden="true"/> بيانات افتراضية</span></div>
     <div className="v6-dash-grid">
       <aside aria-label="معاينة قائمة التطبيق">{nav.map(([Icon, label], index) => <div className={index === current ? "v6-dash-active" : undefined} key={label}><Icon aria-hidden="true"/>{label}</div>)}</aside>
       <div className="v6-dash-content">
@@ -137,7 +137,7 @@ export function ConnectedHero({ frames }: { frames: ConnectedWorkflow }) {
     </svg>
     <div className="v6-wrap v6-hero-inner">
       <div className="v6-hero-copy">
-        <div className="v6-release"><span>الإصدار الأحدث</span><bdi>V5.2+</bdi></div>
+        <div className="v6-release"><span>الإصدار الأحدث</span><bdi>V6</bdi></div>
         <h1 id="v6-title"><span>من العملية التجارية إلى التقارير المالية</span><em>في نظام محاسبي متكامل</em></h1>
         <p>منصة محاسبية تجارية تجمع بين المشتريات والمبيعات والمخزون والتكاليف والقيود والتقارير المالية، في تجربة واحدة مترابطة وسهلة الاستخدام.</p>
         <div className="v6-actions"><a className="v6-btn v6-primary" href="/trial#trade">جرّب النظام الآن مجانًا <ArrowUpLeft aria-hidden="true"/></a>

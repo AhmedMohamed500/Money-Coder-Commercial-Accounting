@@ -12,7 +12,7 @@ import { previewAssets } from "./connected/preview-assets";
 import "./connected/landing.css";
 
 export const metadata: Metadata = {
-  title: "Money Coder V5.2+ | من العملية التجارية إلى التقارير المالية",
+  title: "Money Coder V6 | من العملية التجارية إلى التقارير المالية",
   description: "جرّب المشتريات والمبيعات والمخزون والتكاليف والقيود والتقارير المالية ببيانات افتراضية تُحفظ في المتصفح.",
 };
 
@@ -133,6 +133,7 @@ export default function Landing() {
               <li key={line}><Check aria-hidden="true"/>{line}</li>)}</ul>
             <p>تتطلب تعيينات الموظفين وتفويض الوصول نسخة Pilot. في العرض العام تقدر تبدّل بين دفاتر خيالية وتراجع القيود.</p>
             <TrialLink href="/trial#review">جرّب قائمة مراجعة القيود</TrialLink>
+            <TrialLink href="/trial#office">جرّب محاكاة مكتب المحاسبة</TrialLink>
           </div>
           <ProductPreview name="pilot-office" alt="لقطة فعلية من مركز مكتب المحاسبة في Pilot ببيانات اختبار محلية" portrait/>
         </div>

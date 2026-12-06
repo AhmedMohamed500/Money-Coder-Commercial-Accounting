@@ -8,6 +8,7 @@ import { activeCompany, createCompany, decimal, draftReversal, emptyTrial, findi
 import { createGuidedCompany, operations } from "@/application/public-trial/operations";
 import { createOrangeExampleCompany } from "@/application/public-trial/orange-example-company";
 import { createInventoryExample } from "@/application/public-trial/inventory-example";
+import { loadUnifiedExample } from "@/application/public-trial/unified-example";
 import type { InventoryMethod } from "@/application/public-trial/inventory";
 import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
@@ -37,10 +38,11 @@ const viewNames: Record<View, Pair> = {
   guardian:["Guardian","Guardian"], activity:["سجل النشاط","Activity log"],
   assets:["الأصول الثابتة","Fixed assets"], centers:["مراكز التكلفة","Cost centers"], branches:["محاسبة الفروع","Branch accounting"],
   banking:["التسوية البنكية","Bank reconciliation"], "advanced-guardian":["Guardian Advanced","Guardian Advanced"],
+  office:["مكتب المحاسبة · محاكاة","Accounting office · simulation"],
 };
 const menus: { name:Pair; icon:typeof BookOpen; items:[View,ReportView?][] }[] = [
   {name:["نظرة عامة","Overview"],icon:LayoutDashboard,items:[["dashboard"],["setup"]]},
-  {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"],["bridge"]]},
+  {name:["إعداد الشركة","Company setup"],icon:Building2,items:[["companies"],["settings"],["accounts"],["periods"],["opening"],["bridge"],["office"]]},
   {name:["المحاسبة","Accounting"],icon:BookOpen,items:[["operations"],["commercial"],["inventory"],["journal"],["review"],["posting"]]},
   {name:["الإدارة المالية المتقدمة","Advanced finance"],icon:Layers3,items:[["assets"],["centers"],["branches"],["banking"],["advanced-guardian"]]},
   {name:["التقارير","Reports"],icon:ChartNoAxesCombined,items:[["reports"],["reports","ledger"],["reports","trial"],["reports","income"],["reports","position"],["reports","dashboard"]]},
@@ -51,7 +53,7 @@ const visitFor=(view:View,report?:ReportView):Visit|undefined=>view==="accounts"
   ? report==="ledger"?"ledger":report==="trial"?"trial":report==="income"||report==="position"?"statements":undefined : undefined;
 type Destination={view:View;report?:ReportView;mode?:ExperienceMode;trade?:boolean};
 const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{view:"operations"},commercial:{view:"commercial"},review:{view:"review"},
-  assets:{view:"assets"},centers:{view:"centers"},branches:{view:"branches"},banking:{view:"banking"},"advanced-guardian":{view:"advanced-guardian"},
+  assets:{view:"assets"},centers:{view:"centers"},branches:{view:"branches"},banking:{view:"banking"},"advanced-guardian":{view:"advanced-guardian"},office:{view:"office"},
   inventory:{view:"inventory"}, trade:{view:"inventory",trade:true}, bridge:{view:"bridge"},
   posting:{view:"posting"},guardian:{view:"guardian"},guided:{view:"dashboard",mode:"guided"},professional:{view:"dashboard",mode:"professional"},
   "report-dashboard":{view:"reports",report:"dashboard"},"report-journal":{view:"reports",report:"journal"},
@@ -76,6 +78,7 @@ export function TrialWorkspace() {
   const [busy,setBusy]=useState(false);
   const [navCollapsed,setNavCollapsed]=useState(false);
   const [navMobile,setNavMobile]=useState(false);
+  const [navQuery,setNavQuery]=useState("");
   const [guidePreference,setGuideCollapsed]=useState<boolean>();
   const [guideMobile,setGuideMobile]=useState(false);
   const [context,setContext]=useState("");
@@ -99,6 +102,8 @@ export function TrialWorkspace() {
   const opened=entries.find(entry=>entry.id===entryId);
   const formatStatus=(key:string)=>statusNames[key]?localized(t,statusNames[key]):key;
   const labels=(view:View)=>localized(t,viewNames[view]);
+  const visibleMenus=menus.map(group=>({...group,items:group.items.filter(([view,target])=>
+    (target?reportNames[target]:viewNames[view]).some(name=>name.toLowerCase().includes(navQuery.trim().toLowerCase()))) })).filter(group=>group.items.length);
   const selectedOperation=operations.find(item=>item.id===operation);
 
   useEffect(()=>{
@@ -208,10 +213,11 @@ export function TrialWorkspace() {
       if(hide)prefs.dismissed.push(id);else if(prefs.visits)delete prefs.visits[id];
     });
   }
-  function startSample(){
+  function startSample(unified=false){
     let firstAccount="";
     void apply(next=>{
-      if(landingDestination?.view==="inventory") createInventoryExample(next, "average");
+      if(unified||["assets","centers","branches","banking","advanced-guardian","office"].some(view=>landingDestination?.view===view))loadUnifiedExample(next);
+      else if(landingDestination?.view==="inventory") createInventoryExample(next, "average");
       else if(landingDestination?.report||landingDestination?.view==="guardian")createOrangeExampleCompany(next);
       else createCompany(next,{name:t("شركة النور التجريبية","Al Nour Example Company"),activity:t("خدمات افتراضية","Fictional services"),year:2026,openingDate:"2026-01-01",preset:true,quick:true});
       firstAccount=next.accounts.find(item=>item.organizationId===next.companyId&&item.postingAllowed)?.id??"";
@@ -269,7 +275,8 @@ export function TrialWorkspace() {
           <p>{landingDestination?.view === "inventory"
             ? t("جرّب مشتريين وبيعًا ببيانات افتراضية، وشوف قيمة المخزون وتكلفة البيع ومطابقتها مع الأستاذ.","Explore two purchases and a sale with fictional data, then reconcile stock and its cost to the ledger.")
             : t("دليل حسابات جاهز مع قيد افتتاح وبيع ومصروف، وتقارير ناتجة عن الحركات دي.","A working chart, posted opening balances, a sale, an expense and their reports.")}</p>
-          <button disabled={busy} onClick={startSample}>{t("ابدأ تجربة سريعة","Start quick trial")}<ArrowLeft aria-hidden/></button></article>
+          <div className="trial-actions"><button disabled={busy} onClick={()=>startSample()}>{t("ابدأ تجربة سريعة","Start quick trial")}<ArrowLeft aria-hidden/></button>
+            <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button></div></article>
         <article className="trial-card"><Building2 aria-hidden/><h2>{t("أنشئ شركة تجريبية","Create an example company")}</h2>
           <p>{t("اختار نشاط وسنة مالية، واتعلم تجهيز الحسابات والأرصدة خطوة بخطوة.","Choose an activity and financial year, then learn how to set up balances.")}</p>
           <button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button></article>
@@ -286,7 +293,10 @@ export function TrialWorkspace() {
             <Menu aria-hidden/><span>{t("التنقل","Navigation")}</span></button>
           <button className="v2-close-mobile trial-text" aria-label={t("إغلاق القائمة","Close menu")} onClick={()=>setNavMobile(false)}><X aria-hidden/></button>
           <nav id="nav-items" aria-label={t("التنقل","Workspace navigation")}>
-            {menus.map(({name,icon:Icon,items})=><section key={name[1]}><h2><Icon aria-hidden/>{localized(t,name)}</h2><ul>{items.map(([view,target])=>{
+            <input className="v2-nav-search" type="search" value={navQuery} onChange={event=>setNavQuery(event.target.value)}
+              aria-label={t("ابحث في الوحدات","Search modules")} placeholder={t("ابحث في الوحدات","Search modules")}/>
+            {visibleMenus.length===0&&<p role="status">{t("لا توجد وحدات مطابقة.","No matching modules.")}</p>}
+            {visibleMenus.map(({name,icon:Icon,items})=><section key={name[1]}><h2><Icon aria-hidden/>{localized(t,name)}</h2><ul>{items.map(([view,target])=>{
               const badge=view==="review"?reviewCount:view==="posting"?approvedCount:view==="guardian"?issueCount:0;
               const current=screen===view&&(view!=="reports"||(target?report===target&&!reportMenu:reportMenu));
               const name=target?localized(t,reportNames[target]):labels(view);
@@ -306,12 +316,25 @@ export function TrialWorkspace() {
           {screen==="setup"&&<Journey {...{state,t,navigate}} dismiss={()=>tour(true)} restart={()=>tour(false)}/>}
           {screen==="companies"&&<>{wizardForm||<section className="trial-card">
             <header><div><h2>{t("شركاتك التجريبية","Your example companies")}</h2><p>{t("دليل وفترات وقيود مستقلة لكل شركة على هذا المتصفح.","Each company has its own chart, periods and journals in this browser.")}</p></div>
-              <button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button></header>
+              <div className="trial-actions"><button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button>
+                <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button></div></header>
               <ul className="trial-list">{state.companies.map(item=><li key={item.id}><div><strong>{item.name}</strong><small>{item.activity} · {item.year} · EGP</small></div>
                 <button className="trial-text" onClick={()=>item.id===company.id?navigate("settings"):changeCompany(item.id)}>
                   {item.id===company.id?t("إعدادات الشركة","Company settings"):t("افتح الشركة","Open company")}</button>
               </li>)}</ul>
             </section>}</>}
+          {screen==="office"&&<section className="trial-card">
+            <h2>{t("مراجعة دفاتر افتراضية","Fictional company review")}</h2>
+            <p>{t("محاكاة محلية ببيانات افتراضية. التعيينات والتفويض وطلبات التصحيح المشتركة متاحة في Pilot ذي المصادقة.","Local simulation using fictional data. Assignments, delegation and shared correction requests belong to the authenticated Pilot.")}</p>
+            <ul className="trial-list">{state.companies.map(item=>{
+              const pending=state.journals.filter(entry=>entry.organizationId===item.id&&entry.status==="PENDING_APPROVAL").length;
+              return <li key={item.id}><div><strong>{item.name}</strong><small>{t("بانتظار المراجعة","Awaiting review")} · {pending}</small></div>
+                <button className="trial-text" disabled={busy} onClick={()=>item.id===company.id?navigate("review"):
+                  void apply(next=>selectCompany(next,item.id),()=>{setPeriod("");navigate("review");})}>{t("افتح قائمة المراجعة","Open review queue")}</button></li>;
+            })}</ul>
+            <div className="trial-actions">{(["reports","inventory","assets","centers","branches","banking","advanced-guardian"] as const).map(view=>
+              <button className="trial-secondary" key={view} onClick={()=>navigate(view)}>{labels(view)}</button>)}</div>
+          </section>}
           {screen==="settings"&&<section className="trial-card"><h2>{t("إعدادات الشركة الحالية","Current company settings")}</h2>
             <form className="trial-fields" key={company.id} onSubmit={event=>onForm(event,form=>void apply(next=>{
               const item=activeCompany(next)!;const name=value(form,"name").trim(),activity=value(form,"activity").trim();
@@ -349,7 +372,7 @@ export function TrialWorkspace() {
         </aside>
       </div>
     </>}
-    <footer className="trial-footer"><p>{t("البيانات محفوظة في المتصفح. مسح بيانات الموقع قد يمحو التجربة. لا يوجد نسخ احتياطي تلقائي.","Records live in this browser. Clearing site data can erase the trial. There are no automatic backups.")}</p>
+    <footer className="trial-footer"><p>{t("البيانات محفوظة في هذا المتصفح فقط. لا توجد مزامنة أو نسخ احتياطية تلقائية. مسح بيانات الموقع قد يمحو التجربة.","Records live in this browser only. They are never synced or automatically backed up. Clearing site data can erase the trial.")}</p>
       {company&&<button className="trial-secondary" disabled={busy} onClick={()=>{
         if(window.confirm(t("امسح كل الشركات والقيود التجريبية من هذا المتصفح؟","Remove every example company and journal from this browser?")))
           void apply(()=>{},()=>{setWizard(false);setPeriod("");navigate("dashboard");},true);

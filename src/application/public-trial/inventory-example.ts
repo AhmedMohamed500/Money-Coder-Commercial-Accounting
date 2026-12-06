@@ -11,7 +11,7 @@ export function createInventoryExample(state: Trial, method: InventoryMethod) {
     kind: "stock", unit: "Unit", alternateUnit: "Case", factor: "10", brand: "", description: "", minimum: "15", reorder: "20", purchasePrice: "50", salesPrice: "100",
     inventoryAccountId: "", revenueAccountId: "", cogsAccountId: "", tax: "exempt" } });
   const warehouseId = runCommercialAction(state, { action: "stock-warehouse", code: "MAIN", name: "المستودع الرئيسي / Main warehouse", location: "" });
-  runCommercialAction(state, { action: "stock-warehouse", code: "SUB", name: "مستودع الفرع / Branch warehouse", location: "" });
+  const branchWarehouseId = runCommercialAction(state, { action: "stock-warehouse", code: "SUB", name: "مستودع الفرع / Branch warehouse", location: "" });
   const supplier = runCommercialAction(state, { action: "add-party", kind: "supplier", name: "مورد افتراضي / Sample supplier" });
   const customer = runCommercialAction(state, { action: "add-party", kind: "customer", name: "عميل افتراضي / Sample customer" });
   const documents = [
@@ -26,4 +26,5 @@ export function createInventoryExample(state: Trial, method: InventoryMethod) {
     const journal = commercialEntry(state, document)!;
     for (const action of ["submit", "approve", "post"] as const) runCommercialAction(state, { action, id, version: journal.revision });
   }
+  return { itemId, warehouseId, branchWarehouseId, supplier, customer };
 }

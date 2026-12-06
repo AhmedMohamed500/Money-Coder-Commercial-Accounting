@@ -10,7 +10,7 @@ import { financeJournal } from "../src/application/public-trial/finance-book.ts"
 import { addAsset, draftDepreciation, reconcileAssets } from "../src/application/public-trial/fixed-assets.ts";
 import { createBranch, createCostCenter, setLineAnalysis, dimensionalReport } from "../src/application/public-trial/finance-dimensions.ts";
 import { createBankAccount, draftBankAdjustment, reconcileBank, saveBankStatement } from "../src/application/public-trial/bank-reconciliation.ts";
-import { serveTrial } from "./public-trial-host.mjs";
+import { trialTarget } from "./public-trial-host.mjs";
 
 function fixture() {
   const state=emptyTrial();
@@ -52,7 +52,7 @@ const evidence=resolve(process.env.V6_EVIDENCE??"test-artifacts/advanced-finance
 await mkdir(evidence,{recursive:true});
 const chrome=[process.env.PUBLIC_TRIAL_CHROME,"C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"].find(path=>path&&existsSync(path));
-const data=fixture(), server=await serveTrial();
+const data=fixture(), server=await trialTarget(process.env.PUBLIC_TRIAL_URL);
 const browser=await chromium.launch({headless:true,...(chrome?{executablePath:chrome}:{}),downloadsPath:evidence});
 const errors=[], outside=[], milestones=[];
 const monitor=(page)=>{

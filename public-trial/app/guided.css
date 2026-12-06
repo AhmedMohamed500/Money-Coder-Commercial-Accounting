@@ -51,6 +51,7 @@ button { border-radius: 7px; background: var(--blue); }
 .v2-layout[data-side="closed"] .v2-side-toggle span,.v2-layout[data-side="closed"] .v2-side nav,
 .v2-layout[data-guide="closed"] .v2-guide-toggle span,.v2-layout[data-guide="closed"] #guide-content { display:none; }
 .v2-side nav section { margin-block:.12rem .58rem; }
+.v2-side nav .v2-nav-search { width:100%; min-width:0; margin-block-end:.42rem; }
 .v2-side nav h2 { font-size:.73rem; color:var(--muted); display:flex; align-items:center; gap:.42rem; padding:.24rem .33rem; }
 .v2-side nav ul { list-style:none; padding:0; }
 .v2-side nav button { text-align:start; background:transparent; color:var(--navy); min-height:37px; padding:.25rem .46rem; justify-content:space-between; width:100%; font-size:.83rem; gap:.3rem; }
