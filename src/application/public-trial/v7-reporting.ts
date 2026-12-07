@@ -1,7 +1,8 @@
 import { buildReportCenter } from "@/application/demo/report-center";
 import { statementBalance } from "@/application/demo/reporting";
 import { financeBook, scopedAccount } from "./finance-book";
-import { commercialBook } from "./commercial";
+import { commercialBook, commercialEntry, commercialReport, postedCommercial } from "./commercial";
+import { annualCycles, annualSpan, yearEnd } from "./annual-close";
 import { inventoryReport } from "./inventory-reports";
 import { dayOffset } from "./v6-math";
 import { checkedSpan, intelligence, netLine, postedEntries, reportPeriod, required, scopedAccounts, sumMinor, writeIntelligence, type FlowGroup, type Span } from "./v7-book";
@@ -26,14 +27,16 @@ export function setFlowClassification(state: Trial, kind: "account" | "journal",
 
 export function cashFlowStatement(state: Trial, span: Span) {
   checkedSpan(state, span);
-  const book = intelligence(state);
+  const fromYear = span.from.slice(0, 4);
+  const archived = fromYear === span.through.slice(0, 4) ? annualCycles(state).find(row => row.year === Number(fromYear) && row.closing.postedAt && !row.voidedAt)?.archive : undefined;
+  const book = archived?.settings ?? intelligence(state);
   const cash = new Set(book.cashAccounts);
   const accounts = new Map(scopedAccounts(state).map(row => [row.id, row]));
   const depreciation = new Set(financeBook(state).assetEvents.filter(row => row.kind === "depreciation").map(row => row.journalId));
   const cashTotal = (lines: Parameters<typeof netLine>[0][]) => sumMinor(lines.filter(line => cash.has(line.accountId)).map(netLine));
   const data = buildReportCenter(state, state.companyId, reportPeriod(state, span));
   let opening = 0, depreciationAdjustment = 0, otherNonCashAdjustment = 0, operatingTiming = 0, nonOperatingResult = 0;
-  const entries = data.ledgerEntries.flatMap(entry => {
+  const entries = data.ledgerEntries.filter(entry => !isClosingTransfer(entry)).flatMap(entry => {
     const cashMotion = cashTotal(entry.lines);
     if (entry.date < span.from || entry.source === "OPENING") {
       opening = sumMinor([opening, cashMotion]);
@@ -85,9 +88,10 @@ export function equityStatement(state: Trial, span: Span) {
       increases: row.movementCreditMinor - credit, decreases: row.movementDebitMinor - debit, closing: row.closingCreditMinor - row.closingDebitMinor };
   });
   const opening = sumMinor([...rows.map(row => row.opening), openingNetResult]);
-  const movement = sumMinor([...rows.map(row => row.increases - row.decreases), data.statements.profitMinor]);
+  const transfer = -sumMinor(data.periodEntries.filter(isClosingTransfer).flatMap(entry => entry.lines.filter(line => equityIds.has(line.accountId)).map(netLine)));
+  const movement = sumMinor([...rows.map(row => row.increases - row.decreases), data.statements.profitMinor, -transfer]);
   const closing = data.statements.equityMinor;
-  return { opening, openingNetResult, movement, closing, difference: sumMinor([opening, movement, -closing]), rows, profit: data.statements.profitMinor };
+  return { opening, openingNetResult, movement, closing, difference: sumMinor([opening, movement, -closing]), rows, profit: data.statements.profitMinor, transfer };
 }
 
 export function financialIndicators(state: Trial, span: Span) {
@@ -106,6 +110,7 @@ export function financialIndicators(state: Trial, span: Span) {
   const quickAssets = sumMinor(data.position.filter(row => configured.includes(row.account.id) || row.account.id === receivable).map(statementBalance));
   const stock = (through: string) => inventoryReport(state, { from: "", through, warehouse: "", item: "" })?.value;
   const openingStock = before >= company.openingDate ? stock(before) : undefined, closingStock = stock(span.through);
+  const tradeTurnover = counterpartyTurnover(state, span);
   return { currentAssets, currentLiabilities, workingCapital: currentAssets - currentLiabilities,
     current: ratio(currentAssets, currentLiabilities), quick: configured.length && receivable ? ratio(quickAssets, currentLiabilities) : null,
     gross: data.activity.some(row => row.account.statementGroup === "COST_OF_SALES") ? ratio(revenueMinor - cost, revenueMinor) : null,
@@ -113,5 +118,49 @@ export function financialIndicators(state: Trial, span: Span) {
     roa: ratio(profitMinor, previous && (previous.assetsMinor + assetsMinor) / 2),
     roe: previous && previous.equityMinor > 0 && equityMinor > 0 ? ratio(profitMinor, (previous.equityMinor + equityMinor) / 2) : null,
     stockTurnover: openingStock !== undefined && closingStock !== undefined ? ratio(cost, (openingStock + closingStock) / 2) : null,
+    customerTurnover: tradeTurnover.customer,
+    supplierTurnover: tradeTurnover.supplier,
     debtToEquity: ratio(liabilitiesMinor, equityMinor), liabilitiesToAssets: ratio(liabilitiesMinor, assetsMinor) };
 }
+
+export function counterpartyTurnover(state: Trial, span: Span) {
+  const book = commercialBook(state);
+  if (!book) return { customer: null, supplier: null };
+  const company = state.companies.find(row => row.id === state.companyId)!;
+  const before = dayOffset(span.from, -1);
+  const opening = before >= company.openingDate ? commercialReport(state, before) : undefined;
+  const closing = commercialReport(state, span.through);
+  const documents = postedCommercial(state, span.through);
+  const byId = new Map(documents.map(row => [row.id, row]));
+  const calculate = (customer: boolean) => {
+    const [invoice, returnKind, openingKind, control] = customer
+      ? ["sale", "sales-credit", "opening-receivable", book.accounts.receivable] as const
+      : ["purchase", "purchase-return", "opening-payable", book.accounts.payable] as const;
+    if (customer ? opening?.receivableDifference || closing.receivableDifference : opening?.payableDifference || closing.payableDifference) return null;
+    const initial = span.from === company.openingDate ? sumMinor(documents.filter(row => row.date === span.from && row.kind === openingKind).map(row => row.netMinor + row.taxMinor)) : 0;
+    const average = (initial + (customer ? (opening?.receivable ?? 0) + closing.receivable : (opening?.payable ?? 0) + closing.payable)) / 2;
+    if (average <= 0) return null;
+    const isCredit = (row: typeof documents[number]) => commercialEntry(state, row)?.lines.some(line => line.accountId === control &&
+      (customer ? line.debitMinor > 0 : line.creditMinor > 0));
+    const impact = (row: typeof documents[number]) => {
+      if (row.kind === invoice && isCredit(row)) return row.netMinor + row.taxMinor;
+      const original = row.invoiceId ? byId.get(row.invoiceId) : undefined;
+      return row.kind === returnKind && original?.kind === invoice && isCredit(original) ? -(row.netMinor + row.taxMinor) : 0;
+    };
+    const net = sumMinor(documents.filter(row => row.date >= span.from).map(row => {
+      const original = row.kind === "reversal" && row.reversalOfId ? byId.get(row.reversalOfId) : undefined;
+      return original ? -impact(original) : impact(row);
+    }));
+    return net >= 0 ? net / average : null;
+  };
+  return { customer: calculate(true), supplier: calculate(false) };
+}
+
+export function compareFinancialYears(state: Trial, years: number[]) {
+  return [...new Set(years)].sort((a, b) => a - b).map(year => {
+    const span = annualSpan(state, year);
+    const report = buildReportCenter(state, state.companyId, reportPeriod(state, span));
+    return { year, ...report.statements, cash: cashFlowStatement(state, span).closing, ...counterpartyTurnover(state, span), through: yearEnd(year) };
+  });
+}
+import { isClosingTransfer } from "@/application/accounting/rules";

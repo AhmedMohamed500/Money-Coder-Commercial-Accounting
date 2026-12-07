@@ -19,10 +19,10 @@ export function buildReportCenter(state: LedgerState, organizationId: string, pe
   const span = range ?? (ledgerEntries.length ? { from: ledgerEntries[0].date, to: ledgerEntries[ledgerEntries.length - 1].date } : undefined);
   const trial = span ? buildPeriodTrialBalance(state, organizationId, span.from, span.to) : [];
   const total = (column: typeof trialColumns[number]) => trial.reduce((sum, row) => sum + row[column], 0);
-  const activity = buildAccountBalances(state, organizationId, range).filter(({ account }) => account.postingAllowed);
+  const activity = buildAccountBalances(state, organizationId, range, true).filter(({ account }) => account.postingAllowed);
   const position = range
     ? buildAccountBalances(state, organizationId, { to: range.to }).filter(({ account }) => account.postingAllowed)
-    : activity;
+    : buildAccountBalances(state, organizationId, range).filter(({ account }) => account.postingAllowed);
   const statements = buildDemoReport(state, organizationId, range);
   const equityCapital = position.filter(({ account }) => account.type === "EQUITY").reduce((sum, balance) => sum + statementBalance(balance), 0);
   return {
@@ -55,6 +55,7 @@ export function buildReportLedger(data: ReportCenterData, account: Account, cumu
   }));
   return {
     rows, openingMinor, closingMinor: runningMinor,
-    debitMinor: summary?.debitTurnoverMinor ?? 0, creditMinor: summary?.creditTurnoverMinor ?? 0,
+    debitMinor: cumulative ? summary?.debitTurnoverMinor ?? 0 : trial?.movementDebitMinor ?? 0,
+    creditMinor: cumulative ? summary?.creditTurnoverMinor ?? 0 : trial?.movementCreditMinor ?? 0,
   };
 }

@@ -2,9 +2,9 @@ import { commercialBook, commercialEntry, runCommercialAction } from "./commerci
 import { createCompany, type Trial } from "./ledger";
 import type { InventoryMethod } from "./inventory";
 
-export function createInventoryExample(state: Trial, method: InventoryMethod) {
+export function createInventoryExample(state: Trial, method: InventoryMethod, year = 2026) {
   const variant = method === "fifo" ? "FIFO" : "Weighted Average";
-  createCompany(state, { name: "شركة مخزون افتراضية / " + variant, activity: "Synthetic inventory", year: 2026, openingDate: "2026-01-01", preset: true });
+  createCompany(state, { name: "شركة مخزون افتراضية / " + variant, activity: "Synthetic inventory", year, openingDate: `${year}-01-01`, preset: true });
   runCommercialAction(state, { action: "initialize" });
   runCommercialAction(state, { action: "stock-setup", method });
   const itemId = runCommercialAction(state, { action: "stock-item", item: { code: "SAMPLE-01", name: "وحدة تجريبية / Sample unit", sku: "S-01", barcode: "", category: "Sample",
@@ -15,9 +15,9 @@ export function createInventoryExample(state: Trial, method: InventoryMethod) {
   const supplier = runCommercialAction(state, { action: "add-party", kind: "supplier", name: "مورد افتراضي / Sample supplier" });
   const customer = runCommercialAction(state, { action: "add-party", kind: "customer", name: "عميل افتراضي / Sample customer" });
   const documents = [
-    { kind: "purchase", reference: "DEMO-P01", date: "2026-01-01", quantity: "100", unitPrice: "50", partyId: supplier },
-    { kind: "purchase", reference: "DEMO-P02", date: "2026-01-02", quantity: "100", unitPrice: "70", partyId: supplier },
-    { kind: "sale", reference: "DEMO-S01", date: "2026-01-03", quantity: "120", unitPrice: "100", partyId: customer },
+    { kind: "purchase", reference: "DEMO-P01", date: `${year}-01-01`, quantity: "100", unitPrice: "50", partyId: supplier },
+    { kind: "purchase", reference: "DEMO-P02", date: `${year}-01-02`, quantity: "100", unitPrice: "70", partyId: supplier },
+    { kind: "sale", reference: "DEMO-S01", date: `${year}-01-03`, quantity: "120", unitPrice: "100", partyId: customer },
   ] as const;
   for (const row of documents) {
     const { kind, reference, date, quantity, unitPrice, partyId } = row;

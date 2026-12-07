@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { latestFinancialYear } from "@/application/public-trial/v7-book";
 import { classes, decimal, normal, type AccountInput, type EditableLine, type LocalCompany, type Trial } from "@/application/public-trial/ledger";
 import { expectedSide, roleClass, roleOf, roles, type AccountRole } from "@/application/public-trial/guidance";
 import type { AccountClass, NormalBalance } from "@/domain/accounting/types";
@@ -51,7 +52,8 @@ export function DraftEditor({ opening, original, accounts, documents, company, b
   state?: Trial; explain?: (lines:EditableLine[])=>void;
 }) {
   const [lines, setLines] = useState<EditableLine[]>(original?.lines.map(line => ({ accountId: line.accountId, debit: decimal(line.debitMinor), credit: decimal(line.creditMinor) })) ?? [blank(), blank()]);
-  const [date,setDate]=useState(original?.date??company.openingDate);
+  const year=state?latestFinancialYear(state):company.year;
+  const [date,setDate]=useState(original?.date??(opening||year===company.year?company.openingDate:year+"-01-01"));
   const eligible = accounts.filter(account => account.active && account.postingAllowed && (!opening || !["REVENUE", "EXPENSE"].includes(account.type)));
   function edit(index: number, field: keyof EditableLine, text: string) {
     const next=lines.map((line,i)=>i===index ? {...line,[field]:text} : line);setLines(next);explain?.(next);

@@ -3,11 +3,15 @@ import { parseAmount, TrialError, type Trial } from "./ledger";
 import { intelligence, required, scopedAccounts, type AdjustmentKind, type FlowGroup } from "./v7-book";
 import { addAdjustment, createBudget, setBudgetLine } from "./v7-planning";
 import { setFlowClassification } from "./v7-reporting";
+import { recognizeProvision, scheduleReversal } from "./annual-adjustments";
+import { sumJournalSide } from "@/domain/demo/types";
 
 export const planningTemplates = {
   "v7-budget": ["Version", "Month", "Account", "Amount", "Branch", "CostCenter"],
   "v7-adjustments": ["Type", "Reference", "SourceJournal", "From", "Through", "DebitAccount", "CreditAccount", "Amount", "Branch", "CostCenter"],
   "v7-cash-mapping": ["Account", "Classification"],
+  "v71-provisions": ["Reference", "Date", "Liability", "Expense", "Amount", "Obligation", "PastEvent", "Probable", "Reliable", "Evidence"],
+  "v71-reversals": ["SourceJournal", "Date", "Evidence"],
 } as const;
 export type PlanningTemplate = keyof typeof planningTemplates;
 export type PlanningBatch = { template: PlanningTemplate; fingerprint: string; records: Record<string, string>[] };
@@ -47,6 +51,14 @@ function plan(state: Trial, batch: PlanningBatch) {
         required(!row.SourceJournal || source, "V7_SOURCE");
         addAdjustment(copy, { kind: row.Type as AdjustmentKind, reference: row.Reference, sourceJournalId: source?.id ?? "", from: row.From,
           through: row.Through, debitId: lookup(row.DebitAccount), creditId: lookup(row.CreditAccount), total: parseAmount(row.Amount), branchId, centerId });
+      } else if (batch.template === "v71-provisions") {
+        recognizeProvision(copy, { reference: row.Reference, date: row.Date, liabilityId: lookup(row.Liability), expenseId: lookup(row.Expense),
+          minor: parseAmount(row.Amount), obligation: row.Obligation.toLowerCase() as "legal" | "constructive", pastEvent: code(row.PastEvent) === "YES",
+          probable: code(row.Probable) === "YES", estimable: code(row.Reliable) === "YES", evidence: row.Evidence });
+      } else if (batch.template === "v71-reversals") {
+        const source = copy.journals.find(entry => entry.organizationId === copy.companyId && entry.reference.toUpperCase() === code(row.SourceJournal));
+        required(source, "V71_REVERSAL");
+        scheduleReversal(copy, source.id, row.Date, row.Evidence);
       } else {
         const id = lookup(row.Account);
         required(!keys.has(id) && row.Classification, "V7_DUPLICATE");
@@ -55,7 +67,10 @@ function plan(state: Trial, batch: PlanningBatch) {
       }
     } catch (error) { errors.push({ row: index + 2, code: error instanceof TrialError ? error.message : "V7_FIELDS" }); }
   }
-  return { book: intelligence(copy), errors, count: records.length, drafts: 0, debit: 0, credit: 0 };
+  const journals = copy.journals.slice(state.journals.length);
+  return { book: intelligence(copy), errors, count: records.length, journals, history: copy.history,
+    drafts: journals.length, debit: journals.reduce((total, entry) => total + sumJournalSide(entry.lines, "DEBIT"), 0),
+    credit: journals.reduce((total, entry) => total + sumJournalSide(entry.lines, "CREDIT"), 0) };
 }
 
 function requireColumns(template: PlanningTemplate, row: Record<string, string>) {
@@ -68,8 +83,10 @@ export function reviewPlanningImport(state: Trial, batch: PlanningBatch) {
 }
 
 export function applyPlanningImport(state: Trial, batch: PlanningBatch) {
-  const { book, errors, count } = plan(state, batch);
+  const { book, errors, count, journals, history } = plan(state, batch);
   required(errors.length === 0);
   book.imports = [...(book.imports ?? []), { fingerprint: batch.fingerprint, template: batch.template, count, at: new Date().toISOString() }];
   (state.intelligence ??= {})[state.companyId] = book;
+  state.journals.push(...journals);
+  state.history = history;
 }

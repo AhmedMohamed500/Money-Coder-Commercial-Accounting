@@ -11,6 +11,8 @@ import { AssetWorkspace } from "./finance-v6-assets";
 import { BankWorkspace } from "./finance-v6-bank";
 import { DimensionWorkspace } from "./finance-v6-dimensions";
 import { FinanceForm, FinanceMetrics, FinanceTable, JournalLink, formText, money, type FinanceProps } from "./finance-v6-ui";
+import { AnnualGuardian } from "./annual-workspace";
+import { latestFinancialYear } from "@/application/public-trial/v7-book";
 import "./finance-v6.css";
 
 export type FinanceSection="assets"|"centers"|"branches"|"banking"|"advanced-guardian";
@@ -28,14 +30,14 @@ const rules={
 
 function AdvancedGuardian({state,t,busy,dispatch,openJournal}:FinanceProps) {
   const company=state.companies.find(row=>row.id===state.companyId)!;
-  const [from,setFrom]=useState(company.openingDate),[through,setThrough]=useState(company.year+"-12-31");
+  const [from,setFrom]=useState(company.openingDate),[through,setThrough]=useState(latestFinancialYear(state)+"-12-31");
   const [selected,setSelected]=useState("");
   const start=validFinanceDate(from)?from:company.openingDate;
   const end=validFinanceDate(through)&&through>=start?through:start;
   const findings=financeFindings(state,start,end);
   const book=financeBook(state), finding=findings.find(row=>row.id===selected);
   const empty=t("لا توجد نتائج للفترة المحددة.","No findings for this period.");
-  return <><section className="trial-card"><h2>Guardian Advanced</h2>
+  return <><AnnualGuardian {...{state,t,openJournal}}/><section className="trial-card"><h2>Guardian Advanced</h2>
     <p>{t("فحوص حتمية للسجلات المرحلة. راجع الدليل وعالج السبب في الوحدة المعنية. لا تُجمع المبالغ عبر القواعد المتداخلة.",
       "Deterministic checks on posted records. Review the evidence and resolve the underlying cause. Exposure is not summed across overlapping rules.")}</p>
     <div className="finance-fields">

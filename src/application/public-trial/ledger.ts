@@ -1,5 +1,5 @@
-import { assertOpenPeriod, assertPostingAccounts, assertUniqueJournalReference, assertValidJournalLines, isLedgerEntry } from "@/application/accounting/rules";
-import type { AccountClass, FinancialStatementGroup, NormalBalance } from "@/domain/accounting/types";
+import { assertOpenPeriod, assertPostingAccounts, assertUniqueJournalReference, assertValidJournalLines, financialPeriodForDate, isClosingTransfer, isLedgerEntry, isPostedJournal } from "@/application/accounting/rules";
+import type { AccountClass, FinancialPeriod, FinancialStatementGroup, NormalBalance } from "@/domain/accounting/types";
 import type { Account, JournalEntry, LedgerState, TrialAccountRole } from "@/domain/demo/types";
 import type { GuidedPreferences } from "./guidance";
 import type { CompanyCommercialBook } from "./commercial-types";
@@ -9,6 +9,7 @@ import { operationLimits } from "./operation-limits";
 import { financeBook, type FinanceBook } from "./finance-book";
 import { ensureAssetJournalAction } from "./fixed-assets";
 import type { IntelligenceBook } from "./v7-book";
+import type { AnnualBalance } from "./annual-types";
 
 export type Locale = "ar" | "en";
 export type LocalCompany = { id: string; name: string; activity: string; year: number; openingDate: string; currency: "EGP" };
@@ -35,10 +36,11 @@ const id = () => crypto.randomUUID();
 const now = () => new Date().toISOString();
 const field = (text: string, size: number) => text.trim().length > 0 && text.trim().length <= size;
 const validDate = (date: string) => /^20\d{2}-\d{2}-\d{2}$/.test(date) && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
-function event(state: Trial, organizationId: string, action: string, entryId?: string) {
+export function recordTrialEvent(state: Trial, organizationId: string, action: string, entryId?: string) {
   state.history.push({ id: id(), organizationId, action, entryId, at: now() });
   if (state.history.length > 5000) state.history.splice(0, state.history.length - 5000);
 }
+const event = recordTrialEvent;
 export function activeCompany(state: Trial) { return state.companies.find(company => company.id === state.companyId); }
 function company(state: Trial) { return activeCompany(state) ?? fail("COMPANY"); }
 export function selectCompany(state: Trial, companyId: string) {
@@ -50,6 +52,14 @@ const sampleAccounts: [string, string, AccountClass][] = [
   ["200", "الموردون / Payables", "LIABILITY"], ["300", "رأس المال / Capital", "EQUITY"],
   ["400", "إيراد المبيعات / Sales", "REVENUE"], ["500", "مصروفات إدارية / Admin expenses", "EXPENSE"],
 ];
+export function calendarPeriods(organizationId: string, year: number): FinancialPeriod[] {
+  return Array.from({ length: 12 }, (_, index) => {
+    const month = index + 1;
+    const prefix = `${year}-${String(month).padStart(2, "0")}`;
+    return { id: id(), organizationId, name: prefix, startsAt: prefix + "-01",
+      endsAt: new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10), status: "OPEN" as const, reopeningRequiresApproval: true };
+  });
+}
 export function createCompany(state: Trial, input: { name: string; activity: string; year: number; openingDate: string; preset: boolean; quick?: boolean }) {
   if (state.companies.length >= 12) fail("LIMIT");
   if (!field(input.name, 80) || !field(input.activity, 100) || !Number.isInteger(input.year) || input.year < 2000 || input.year > 2099 ||
@@ -57,10 +67,7 @@ export function createCompany(state: Trial, input: { name: string; activity: str
   const organizationId = id();
   state.companies.push({ id: organizationId, name: input.name.trim(), activity: input.activity.trim(), year: input.year, openingDate: input.openingDate, currency: "EGP" });
   state.companyId = organizationId;
-  for (let month = 1; month <= 12; month++) {
-    const prefix = String(input.year) + "-" + String(month).padStart(2, "0");
-    state.financialPeriods.push({ id: id(), organizationId, name: prefix, startsAt: prefix + "-01", endsAt: new Date(Date.UTC(input.year, month, 0)).toISOString().slice(0, 10), status: "OPEN", reopeningRequiresApproval: true });
-  }
+  state.financialPeriods.push(...calendarPeriods(organizationId, input.year));
   if (input.preset || input.quick) for (const [code, name, type] of sampleAccounts) saveAccount(state, { code, name, type, normalBalance: normal[type], postable: true, active: true });
   event(state, organizationId, "COMPANY_CREATED");
   if (input.quick) {
@@ -122,11 +129,20 @@ export function journal(state: Trial, journalId: string) {
 function datePeriod(state: Trial, date: string) {
   const active = company(state);
   if (!validDate(date) || date < active.openingDate) fail("DATE");
+  const year = Number(date.slice(0, 4));
+  const preceding = state.intelligence?.[active.id]?.annual?.filter(cycle => cycle.year === year - 1) ?? [];
+  if (year > active.year && preceding.length && !preceding.some(cycle => cycle.opening?.postedAt && !cycle.voidedAt)) fail("V71_OPENING_REQUIRED");
   try { return assertOpenPeriod(state, active.id, date); } catch { return fail("CLOSED"); }
 }
 function validate(state: Trial, entry: JournalEntry) {
-  datePeriod(state, entry.date);
-  try { assertPostingAccounts(state, entry.organizationId, entry.lines); } catch { fail("ACCOUNT"); }
+  const administration = isClosingTransfer(entry) || entry.lifecycle === "opening-carry";
+  const period = administration ? financialPeriodForDate(state, entry.organizationId, entry.date) : datePeriod(state, entry.date);
+  if (entry.periodId !== period.id) fail("CLOSED");
+  if (administration) {
+    if (entry.lines.some(line => !state.accounts.some(account => account.id === line.accountId && account.organizationId === entry.organizationId && account.postingAllowed))) fail("ACCOUNT");
+  } else {
+    try { assertPostingAccounts(state, entry.organizationId, entry.lines); } catch { fail("ACCOUNT"); }
+  }
   if (entry.source === "OPENING" && (entry.date !== company(state).openingDate || entry.lines.some(line => {
     const type = state.accounts.find(item => item.id === line.accountId)?.type;
     return type === "REVENUE" || type === "EXPENSE";
@@ -141,7 +157,9 @@ export function saveDraft(state: Trial, input: DraftInput) {
     financeBook(state).bankAdjustments.some(row => row.journalId === original.id) ||
     state.intelligence?.[organizationId]?.adjustments.some(row => row.journals.includes(original.id)) ||
     original.reference.startsWith("BRT-"))) fail("V6_LINK");
+  if (original?.lifecycle) fail("V71_LINK");
   if (original && (original.status !== "DRAFT" || original.source !== input.source)) fail("STATUS");
+  if (original) datePeriod(state, original.date);
   if (!original && state.journals.filter(entry => entry.organizationId === organizationId).length >= 1000) fail("LIMIT");
   if (!field(input.reference, 42) || !field(input.memo, 240) || input.lines.length < 2 ||
       input.lines.length > (input.source === "COMMERCIAL" ? operationLimits.journalLines : 24)) fail("ENTRY_FIELDS");
@@ -163,13 +181,30 @@ export function saveDraft(state: Trial, input: DraftInput) {
   return entry;
 }
 export type JournalAction = "submit" | "approve" | "post" | "return";
-export function transition(state: Trial, journalId: string, action: JournalAction, channel: "journal" | "commercial" = "journal") {
+export function createLifecycleDraft(state: Trial, input: { reference: string; date: string; memo: string;
+  lifecycle: "annual-close" | "annual-correction" | "opening-carry" | "provision"; balances: AnnualBalance[] }) {
+  const organizationId = company(state).id;
+  const period = input.lifecycle === "provision" ? datePeriod(state, input.date) : financialPeriodForDate(state, organizationId, input.date);
+  try { assertUniqueJournalReference(state, organizationId, input.reference); } catch { fail("REFERENCE"); }
+  if (state.journals.filter(entry => entry.organizationId === organizationId).length >= 1000) fail("LIMIT");
+  const entry: JournalEntry = { id: id(), organizationId, reference: input.reference, date: input.date, memo: input.memo,
+    source: "MANUAL", status: "DRAFT", periodId: period.id, revision: 1, createdAt: now(), createdByRole: "COMPANY_ACCOUNTANT",
+    lifecycle: input.lifecycle, lines: input.balances.filter(row => row.signed).map(({ accountId, signed }) => ({ id: id(), accountId,
+      debitMinor: Math.max(signed, 0), creditMinor: Math.max(-signed, 0), description: "" })) };
+  validate(state, entry);
+  state.journals.push(entry);
+  event(state, organizationId, "DRAFT_CREATED", entry.id);
+  return entry;
+}
+export function transition(state: Trial, journalId: string, action: JournalAction, channel: "journal" | "commercial" | "annual" = "journal") {
   const entry = journal(state, journalId);
   if ((entry.source === "COMMERCIAL") !== (channel === "commercial")) fail("COMMERCIAL_WORKFLOW");
+  if ((isClosingTransfer(entry) || entry.lifecycle === "opening-carry") !== (channel === "annual")) fail("V71_LINK");
   const expected = { submit: "DRAFT", approve: "PENDING_APPROVAL", post: "APPROVED", return: "PENDING_APPROVAL" }[action];
   const returnCommercialApproval = channel === "commercial" && action === "return" && entry.status === "APPROVED";
   if (entry.status !== expected && !returnCommercialApproval) fail("STATUS");
   if (action !== "return") validate(state, entry);
+  else datePeriod(state, entry.date);
   if (action === "post" && entry.reversalOfId) {
     const original = journal(state, entry.reversalOfId);
     if (state.intelligence?.[state.companyId]?.adjustments.some(row => !row.canceled && row.sourceJournalId === original.id)) fail("V7_SOURCE");
@@ -192,9 +227,12 @@ export function transition(state: Trial, journalId: string, action: JournalActio
   if (returnCommercialApproval) { delete entry.approvedAt; delete entry.approvedByRole; }
   event(state, entry.organizationId, entry.status, entry.id);
 }
-export function draftReversal(state: Trial, originalId: string, date: string, memo: string) {
+export function draftReversal(state: Trial, originalId: string, date: string, memo: string, scheduled = false) {
   const original = journal(state, originalId);
   if (original.source === "COMMERCIAL") fail("COMMERCIAL_WORKFLOW");
+  if (original.lifecycle) fail("V71_LINK");
+  const schedule = state.intelligence?.[state.companyId]?.reversals?.find(row => row.sourceId === originalId && !row.canceled);
+  if (scheduled ? !schedule || schedule.date !== date || schedule.journalId : schedule) fail("V71_LINK");
   if (state.intelligence?.[state.companyId]?.adjustments.some(row => !row.canceled && row.sourceJournalId === original.id)) fail("V7_SOURCE");
   if (original.status !== "POSTED" || original.source === "REVERSAL" || date < original.date || !field(memo, 240) ||
     state.journals.some(entry => entry.organizationId === original.organizationId && entry.reversalOfId === originalId)) fail("REVERSAL");
@@ -202,6 +240,7 @@ export function draftReversal(state: Trial, originalId: string, date: string, me
     lines: original.lines.map(line => ({ accountId: line.accountId, debit: decimal(line.creditMinor), credit: decimal(line.debitMinor) })) });
   result.source = "REVERSAL";
   result.reversalOfId = originalId;
+  if (scheduled) result.lifecycle = "scheduled-reversal";
   return result;
 }
 export function closePeriod(state: Trial, periodId: string) {
@@ -227,7 +266,8 @@ export function removeDocument(state: Trial, documentId: string) {
   event(state, company(state).id, "SAMPLE_REMOVED");
 }
 export function findings(state: Trial) {
-  return state.journals.filter(entry => entry.organizationId === state.companyId && !isLedgerEntry(entry)).flatMap(entry => {
+  return state.journals.filter(entry => entry.organizationId === state.companyId && !isPostedJournal(entry) &&
+    !isClosingTransfer(entry) && entry.lifecycle !== "opening-carry").flatMap(entry => {
     const rules: string[] = [];
     try {
       assertValidJournalLines(entry.lines);

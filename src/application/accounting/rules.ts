@@ -67,8 +67,16 @@ export function canApproveEntry(entry: JournalEntry, role: DemoRole) {
   return permissions[role].approve && entry.createdByRole !== role;
 }
 
-export function isLedgerEntry(entry: JournalEntry) {
+export function isPostedJournal(entry: JournalEntry) {
   return entry.status === "POSTED" || entry.status === "REVERSED";
+}
+
+export function isLedgerEntry(entry: JournalEntry) {
+  return isPostedJournal(entry) && entry.lifecycle !== "opening-carry";
+}
+
+export function isClosingTransfer(entry: JournalEntry) {
+  return entry.lifecycle === "annual-close" || entry.lifecycle === "annual-correction";
 }
 
 export function naturalSignedBalance(account: Account, debitMinor: number, creditMinor: number) {

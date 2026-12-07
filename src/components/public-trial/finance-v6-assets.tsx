@@ -4,6 +4,7 @@ import { financeBook } from "@/application/public-trial/finance-book";
 import { assetCategories, assetPosition, assetSchedule, depreciationPreview, reconcileAssets } from "@/application/public-trial/fixed-assets";
 import { parseAmount } from "@/application/public-trial/ledger";
 import { monthEnd, validFinanceDate } from "@/application/public-trial/v6-math";
+import { latestFinancialYear } from "@/application/public-trial/v7-book";
 import { AccountField, FinanceExport, FinanceForm, FinanceMetrics, FinanceTable, JournalLink, Options, formText, money, type FinanceProps } from "./finance-v6-ui";
 
 const labels=[
@@ -14,14 +15,15 @@ export function AssetWorkspace(props:FinanceProps) {
   const {state,t,busy,dispatch,openJournal}=props;
   const company=state.companies.find(row=>row.id===state.companyId)!;
   const book=financeBook(state), accounts=state.accounts.filter(row=>row.organizationId===state.companyId&&row.active&&row.postingAllowed);
-  const [reportDate,setReportDate]=useState(company.year+"-12-31");
-  const [month,setMonth]=useState(company.openingDate.slice(0,7));
+  const year=latestFinancialYear(state);
+  const [reportDate,setReportDate]=useState(year+"-12-31");
+  const [month,setMonth]=useState(year===company.year?company.openingDate.slice(0,7):year+"-01");
   const [selected,setSelected]=useState("");
   const [partial,setPartial]=useState("");
   const [preview,setPreview]=useState(false);
   const [branchFilter,setBranchFilter]=useState("");
   const [search,setSearch]=useState("");
-  const through=validFinanceDate(reportDate)?reportDate:company.year+"-12-31";
+  const through=validFinanceDate(reportDate)?reportDate:year+"-12-31";
   const cutoff=preview&&validFinanceDate(partial)&&partial.startsWith(month+"-")?partial:undefined;
   const rows=book.assets.map(asset=>({asset,position:assetPosition(state,asset,through)}));
   const filtered=rows.filter(({asset,position})=>(!branchFilter||position.branchId===branchFilter)&&

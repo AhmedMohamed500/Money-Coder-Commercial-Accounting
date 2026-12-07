@@ -161,6 +161,7 @@ export interface JournalEntry {
   reversedById?: string;
   sourceDocumentId?: string;
   correctionFindingId?: string;
+  lifecycle?: "annual-close" | "annual-correction" | "opening-carry" | "provision" | "scheduled-reversal";
 }
 
 export interface BankStatementRow {

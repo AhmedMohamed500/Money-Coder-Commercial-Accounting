@@ -5,13 +5,14 @@ import { financeBook } from "@/application/public-trial/finance-book";
 import { inventoryBook } from "@/application/public-trial/inventory";
 import { parseAmount } from "@/application/public-trial/ledger";
 import { validFinanceDate } from "@/application/public-trial/v6-math";
+import { latestFinancialYear } from "@/application/public-trial/v7-book";
 import { AccountField, FinanceExport, FinanceForm, FinanceMetrics, FinanceTable, JournalLink, Options, formText, money, type FinanceProps } from "./finance-v6-ui";
 
 export function DimensionWorkspace({section,state,t,busy,dispatch,openJournal}:FinanceProps&{section:"centers"|"branches"}) {
   const company=state.companies.find(row=>row.id===state.companyId)!;
   const book=financeBook(state);
   const [from,setFrom]=useState(company.openingDate);
-  const [through,setThrough]=useState(company.year+"-12-31");
+  const [through,setThrough]=useState(latestFinancialYear(state)+"-12-31");
   const [journalId,setJournalId]=useState("");
   const [lineId,setLineId]=useState("");
   const [mode,setMode]=useState<"percent"|"fixed">("percent");

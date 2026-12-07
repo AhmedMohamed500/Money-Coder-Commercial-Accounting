@@ -3,7 +3,8 @@
 import { useState, type ReactNode } from "react";
 import { buildReportCenter, trialColumns } from "@/application/demo/report-center";
 import { activeCompany, decimal, type Trial } from "@/application/public-trial/ledger";
-import { intelligence, reportPeriod, scopedAccounts, type FlowGroup, type Span } from "@/application/public-trial/v7-book";
+import { intelligence, latestFinancialYear, reportPeriod, scopedAccounts, type FlowGroup, type Span } from "@/application/public-trial/v7-book";
+import { annualSpan, yearEnd } from "@/application/public-trial/annual-close";
 import { cashFlowStatement, equityStatement, financialIndicators, flowGroups, setCashAccounts, setFlowClassification } from "@/application/public-trial/v7-reporting";
 import { validFinanceDate } from "@/application/public-trial/v6-math";
 import { AccountField, FinanceExport, FinanceForm, FinanceMetrics, FinanceTable, JournalLink, formText, money } from "./finance-v6-ui";
@@ -99,18 +100,21 @@ const measures: [keyof ReturnType<typeof financialIndicators>, Pair, Pair, "rati
   ["roa", ["العائد على الأصول", "Return on assets"], ["نتيجة الفترة ÷ متوسط أصول أول وآخر الفترة", "Period profit ÷ average opening and closing assets"], "percent"],
   ["roe", ["العائد على حقوق الملكية", "Return on equity"], ["نتيجة الفترة ÷ متوسط حقوق الملكية الموجبة", "Period profit ÷ average positive equity"], "percent"],
   ["stockTurnover", ["دوران المخزون", "Inventory turnover"], ["تكلفة المبيعات ÷ متوسط المخزون", "Cost of sales ÷ average inventory"], "ratio"],
+  ["customerTurnover", ["دوران العملاء", "Receivables turnover"], ["صافي الفواتير الآجلة شامل الضريبة ÷ متوسط الذمم المدينة", "Net credit invoices including tax ÷ average trade receivables"], "ratio"],
+  ["supplierTurnover", ["دوران الموردين", "Payables turnover"], ["صافي المشتريات الآجلة شامل الضريبة ÷ متوسط الذمم الدائنة", "Net credit purchases including tax ÷ average trade payables"], "ratio"],
   ["debtToEquity", ["الالتزامات إلى حقوق الملكية", "Liabilities-to-equity"], ["الالتزامات ÷ حقوق الملكية الموجبة", "Liabilities ÷ positive equity"], "ratio"],
   ["liabilitiesToAssets", ["الالتزامات إلى الأصول", "Liabilities-to-assets"], ["الالتزامات ÷ الأصول", "Liabilities ÷ assets"], "percent"],
 ];
 
 export function IntelligenceStatements({ props, view }: { props: IntelligenceProps; view: StatementView }) {
   const { state, t } = props, company = activeCompany(state)!;
-  const [from, setFrom] = useState(company.openingDate), [through, setThrough] = useState(`${company.year}-12-31`);
+  const latest = latestFinancialYear(state);
+  const [from, setFrom] = useState(annualSpan(state, latest).from), [through, setThrough] = useState(yearEnd(latest));
   const span = { from, through };
-  const valid = validFinanceDate(from) && validFinanceDate(through) && from >= company.openingDate && through >= from && through <= `${company.year}-12-31`;
+  const valid = validFinanceDate(from) && validFinanceDate(through) && from >= company.openingDate && through >= from && through <= yearEnd(latest);
   const controls = <section className="trial-card finance-print-hide"><div className="finance-fields">
     <label>{t("بداية التقرير", "Report start")}<input type="date" min={company.openingDate} max={through} value={from} onChange={event => setFrom(event.target.value)}/></label>
-    <label>{t("نهاية التقرير", "Report end")}<input type="date" min={from} max={`${company.year}-12-31`} value={through} onChange={event => setThrough(event.target.value)}/></label>
+    <label>{t("نهاية التقرير", "Report end")}<input type="date" min={from} max={yearEnd(latest)} value={through} onChange={event => setThrough(event.target.value)}/></label>
   </div></section>;
   if (!valid) return <>{controls}<p role="alert">{t("اختر نطاقًا صحيحًا داخل السنة المالية.", "Choose a valid range within the financial year.")}</p></>;
   if (view === "cash-flow") return <>{controls}<CashStatement {...{ props, span }}/></>;
@@ -118,7 +122,7 @@ export function IntelligenceStatements({ props, view }: { props: IntelligencePro
     const item = equityStatement(state, span);
     const headers = [t("حساب حقوق الملكية", "Equity account"), t("أول الفترة", "Opening"), t("الزيادات", "Increases"), t("الانخفاضات", "Decreases"), t("آخر الفترة", "Closing")];
     const rows = [...item.rows.map(row => [row.account.code + " · " + row.account.name, ...[row.opening, row.increases, row.decreases, row.closing].map(decimal)]),
-      [t("نتائج الدفتر التراكمية", "Cumulative ledger results"), decimal(item.openingNetResult), decimal(Math.max(0, item.profit)), decimal(Math.max(0, -item.profit)), decimal(item.openingNetResult + item.profit)],
+      [t("نتائج الدفتر التراكمية", "Cumulative ledger results"), decimal(item.openingNetResult), decimal(Math.max(0, item.profit) + Math.max(0, -item.transfer)), decimal(Math.max(0, -item.profit) + Math.max(0, item.transfer)), decimal(item.openingNetResult + item.profit - item.transfer)],
       [t("حقوق الملكية المطابقة للمركز المالي", "Equity reconciled to financial position"), decimal(item.opening), "—", "—", decimal(item.closing)]];
     return <>{controls}<ReportPanel {...{ props, span, headers, rows }} name="v7-equity" title={t("قائمة التغيرات في حقوق الملكية", "Statement of changes in equity")}>
       <p>{t("فرق المطابقة", "Reconciliation difference")} <bdi>{money(item.difference)}</bdi></p>

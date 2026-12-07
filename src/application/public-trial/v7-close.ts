@@ -1,4 +1,4 @@
-import { assertValidJournalLines, isLedgerEntry } from "@/application/accounting/rules";
+import { assertValidJournalLines, isClosingTransfer, isPostedJournal } from "@/application/accounting/rules";
 import { buildReportCenter } from "@/application/demo/report-center";
 import { commercialBook, commercialReport } from "./commercial";
 import { financeBook } from "./finance-book";
@@ -7,9 +7,10 @@ import { depreciationPreview, reconcileAssets } from "./fixed-assets";
 import { inventoryReport } from "./inventory-reports";
 import { activeCompany, closePeriod, type Trial } from "./ledger";
 import { tradeControls } from "./trade-controls";
-import { intelligence, labeled, reportPeriod, required, writeIntelligence, type CloseRecord } from "./v7-book";
+import { intelligence, labeled, latestFinancialYear, reportPeriod, required, writeIntelligence, type CloseRecord } from "./v7-book";
 import { adjustmentRows } from "./v7-planning";
 import { cashFlowStatement, equityStatement } from "./v7-reporting";
+import { provisionControls, reversalSchedule } from "./annual-adjustments";
 
 export const manualCloseItems = ["cash", "bank", "customers", "suppliers", "inventory", "fixed-assets", "depreciation",
   "accrued-expenses", "prepaid-expenses", "accrued-revenue", "deferred-revenue", "tax", "clearing", "suspense",
@@ -24,7 +25,7 @@ export function closePeriods(state: Trial, cycle: CloseCycle, ending: string) {
   const count = { month: 1, quarter: 3, year: 12 }[cycle];
   const index = months.findIndex(row => row.endsAt === ending);
   const calendarMonth = Number(ending.slice(5, 7));
-  required(company && count && index >= count - 1 && calendarMonth % count === 0);
+  required(company && ending <= `${latestFinancialYear(state)}-12-31` && count && index >= count - 1 && calendarMonth % count === 0);
   const periods = months.slice(index - count + 1, index + 1);
   required(periods.every((row, offset) => Number(row.startsAt.slice(5, 7)) === calendarMonth - count + 1 + offset));
   return periods;
@@ -38,7 +39,8 @@ export function closeReadiness(state: Trial, cycle: CloseCycle, ending: string) 
   const issues: CloseIssue[] = [];
   const issue = (code: string, evidence: string, severity: CloseIssue["severity"] = "blocking", journalId?: string, minor?: number) =>
     issues.push({ id: `${code}/${journalId ?? evidence}`, code, evidence, severity, journalId, minor });
-  const pending = state.journals.filter(entry => entry.organizationId === state.companyId && periodIds.includes(entry.periodId) && !isLedgerEntry(entry));
+  const pending = state.journals.filter(entry => entry.organizationId === state.companyId && periodIds.includes(entry.periodId) &&
+    !isPostedJournal(entry) && !isClosingTransfer(entry) && entry.lifecycle !== "opening-carry");
   for (const entry of pending) issue("unposted", entry.reference, "blocking", entry.id);
   for (const entry of report.periodEntries) {
     try { assertValidJournalLines(entry.lines); } catch { issue("unbalanced", entry.reference, "blocking", entry.id); }
@@ -67,8 +69,16 @@ export function closeReadiness(state: Trial, cycle: CloseCycle, ending: string) 
   }
   for (const plan of intelligence(state).adjustments.filter(row => !row.canceled)) {
     for (const item of adjustmentRows(state, plan, ending).rows) {
-      if (item.minor > 0 && item.date <= ending && !item.recognized) issue("recognition", `${plan.reference} · ${item.date}`, "blocking", item.entry?.id, item.minor);
+      const scheduled = item.entry?.reversedById && reversalSchedule(state).some(row =>
+        !row.canceled && row.sourceId === item.entry?.id && row.journalId === item.entry?.reversedById);
+      if (item.minor > 0 && item.date <= ending && !item.recognized && !scheduled)
+        issue("recognition", `${plan.reference} · ${item.date}`, "blocking", item.entry?.id, item.minor);
     }
+  }
+  for (const row of provisionControls(state, ending)) if (row.difference) issue("provision-difference", row.accountId, "blocking", undefined, row.difference);
+  for (const row of reversalSchedule(state).filter(row => !row.canceled && row.date <= ending)) {
+    const entry = state.journals.find(entry => entry.organizationId === state.companyId && entry.id === row.journalId);
+    if (!entry || !isPostedJournal(entry)) issue("scheduled-reversal", row.date, "blocking", row.sourceId);
   }
   for (const row of financeFindings(state, span.from, ending).filter(row => ["unallocated-expense", "unassigned-branch", "over-budget", "possible-duplicate-bank-charge"].includes(row.rule)))
     issue(row.rule, row.subject, "warning", row.journalId, row.impact);
@@ -98,6 +108,8 @@ export function reopenClose(state: Trial, id: string, who: string, why: string) 
   const record = book.closes[index];
   const reviewer = labeled(who), reason = labeled(why, 8, 240);
   required(record && !record.reopened && reviewer.toLocaleLowerCase() !== record.preparer.toLocaleLowerCase(), "V7_REVIEWER");
+  required(!(book.annual ?? []).some(cycle => cycle.closing.postedAt && !cycle.voidedAt &&
+    state.financialPeriods.some(period => record.periodIds.includes(period.id) && period.startsAt.startsWith(`${cycle.year}-`))), "V71_LOCKED");
   required(!book.closes.slice(index + 1).some(row => !row.reopened && row.periodIds.some(id => record.periodIds.includes(id))), "V7_CLOSE");
   for (const period of state.financialPeriods.filter(row => row.organizationId === state.companyId && record.lockedIds.includes(row.id))) {
     period.status = "OPEN";

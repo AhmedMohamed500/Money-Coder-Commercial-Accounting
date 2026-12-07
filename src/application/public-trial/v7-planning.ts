@@ -2,7 +2,7 @@ import { isLedgerEntry } from "@/application/accounting/rules";
 import { financeBook, financeJournal, scopedAccount, writeFinance } from "./finance-book";
 import { journal, type Trial } from "./ledger";
 import { assertMinor, monthEnd, offsetMonth, roundRatio } from "./v6-math";
-import { checkedSpan, intelligence, labeled, netLine, postedEntries, required, sumMinor, writeIntelligence, type AdjustmentPlan, type BudgetLine, type Span } from "./v7-book";
+import { checkedSpan, intelligence, labeled, latestFinancialYear, netLine, postedEntries, required, sumMinor, writeIntelligence, type AdjustmentPlan, type BudgetLine, type Span } from "./v7-book";
 
 const rules = {
   prepaid: ["EXPENSE", "ASSET"], deferred: ["LIABILITY", "REVENUE"],
@@ -17,7 +17,7 @@ function validateDimensions(state: Trial, branchId: string, centerId: string) {
 }
 
 export function addAdjustment(state: Trial, input: Omit<AdjustmentPlan, "id" | "journals" | "canceled">) {
-  checkedSpan(state, input);
+  checkedSpan(state, input, scheduled(input) ? Math.min(2099, latestFinancialYear(state) + 1) : latestFinancialYear(state));
   assertMinor(input.total, 1);
   const book = intelligence(state);
   required(Object.hasOwn(rules, input.kind) && book.adjustments.length < 120);

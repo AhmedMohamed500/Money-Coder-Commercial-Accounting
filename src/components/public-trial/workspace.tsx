@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, BookOpen, Building2, ChartNoAxesCombined, CircleAlert, Compass, Layers3, LayoutDashboard, Menu, PanelRightClose, PanelRightOpen, Plus, ShieldCheck, X } from "lucide-react";
-import { isLedgerEntry } from "@/application/accounting/rules";
+import { isClosingTransfer, isLedgerEntry } from "@/application/accounting/rules";
 import { activities, milestones, projection, type ExperienceMode, type Pair, type View, type Visit, type WizardDraft } from "@/application/public-trial/guidance";
 import { activeCompany, createCompany, decimal, draftReversal, emptyTrial, findings, saveDraft, selectCompany, transition, TrialError, type EditableLine, type Trial } from "@/application/public-trial/ledger";
 import { createGuidedCompany, operations } from "@/application/public-trial/operations";
@@ -10,6 +10,8 @@ import { createOrangeExampleCompany } from "@/application/public-trial/orange-ex
 import { createInventoryExample } from "@/application/public-trial/inventory-example";
 import { loadUnifiedExample } from "@/application/public-trial/unified-example";
 import { loadIntelligenceExample } from "@/application/public-trial/v7-example";
+import { loadAnnualExample } from "@/application/public-trial/annual-example";
+import { latestFinancialYear } from "@/application/public-trial/v7-book";
 import type { InventoryMethod } from "@/application/public-trial/inventory";
 import { sandboxReports, type ReportView } from "@/application/public-trial/reports";
 import { readTrial, updateTrial } from "@/application/public-trial/storage";
@@ -63,6 +65,8 @@ const destinations:Record<string,Destination>={setup:{view:"setup"},operations:{
   "report-ledger":{view:"reports",report:"ledger"},"report-trial":{view:"reports",report:"trial"},
   "report-income":{view:"reports",report:"income"},"report-position":{view:"reports",report:"position"},
   "financial-close":{view:"intelligence",intelligence:"close"}, "cash-flow":{view:"intelligence",intelligence:"cash-flow"},
+  "annual-close":{view:"intelligence",intelligence:"annual"}, "year-comparison":{view:"intelligence",intelligence:"comparison"},
+  "provisions":{view:"intelligence",intelligence:"provisions"},
   "adjustment-center":{view:"intelligence",intelligence:"adjustments"}, "budgets":{view:"intelligence",intelligence:"budgets"}};
 const tourStops: {view:View; report?:ReportView; copy:Pair}[] = [
   {view:"dashboard",copy:["ابدأ بلوحة الشركة وشاهد الأرقام الناتجة من القيود المرحلة.","Start at the company dashboard and inspect figures from posted entries."]},
@@ -113,7 +117,7 @@ export function TrialWorkspace() {
   const accounts=useMemo(()=>state.accounts.filter(item=>item.organizationId===state.companyId),[state.accounts,state.companyId]);
   const entries=useMemo(()=>state.journals.filter(item=>item.organizationId===state.companyId),[state.journals,state.companyId]);
   const periods=state.financialPeriods.filter(item=>item.organizationId===state.companyId);
-  const commercialThrough=company ? `${company.year}-12-31` : "";
+  const commercialThrough=company ? `${latestFinancialYear(state)}-12-31` : "";
   const issueCount=findings(state).length+(commercialThrough ? commercialFindings(state,commercialThrough).length : 0);
   const reviewCount=entries.filter(entry=>entry.status==="PENDING_APPROVAL").length;
   const approvedCount=entries.filter(entry=>entry.status==="APPROVED").length;
@@ -259,6 +263,12 @@ export function TrialWorkspace() {
       setPeriod(""); setWizard(false); navigate("inventory"); setLandingDestination(undefined);
     });
   }
+  function startAnnualSample() {
+    void apply(loadAnnualExample, () => {
+      setPeriod(""); setWizard(false); setLandingDestination(undefined);
+      navigate("intelligence"); setIntelligenceTab("comparison");
+    });
+  }
   const wizardForm=wizard&&<CompanyWizard draft={state.guided?.wizard} t={t} busy={busy}
     store={draft=>void apply(next=>{(next.guided??={}).wizard=draft;})}
     create={(draft,target)=>void apply(next=>{
@@ -305,7 +315,8 @@ export function TrialWorkspace() {
           <p>{t("شركة المدار جاهزة ببيانات مترابطة للتجارة والمخزون والبنك والأصول والموازنات والتقارير.","Al Madar comes with linked data for trade, inventory, banking, assets, budgets and reports.")}</p>
           <div className="trial-actions"><button disabled={busy} onClick={()=>startSample(true,true)}>{t("افتح شركة V7 المالية","Open the V7 finance example")}<ArrowLeft aria-hidden/></button>
             {landingDestination?.view!=="intelligence"&&<button className="trial-secondary" disabled={busy} onClick={()=>startSample()}>{t("ابدأ تجربة سريعة","Start quick trial")}</button>}
-            {landingDestination?.view!=="intelligence"&&<button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button>}</div></article>
+            {landingDestination?.view!=="intelligence"&&<button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button>}
+            <button className="trial-secondary" disabled={busy} onClick={startAnnualSample}>{t("افتح عينة V7.1 لثلاث سنوات","Open the V7.1 three-year example")}</button></div></article>
         <article className="trial-card"><Building2 aria-hidden/><h2>{t("أنشئ شركة تجريبية","Create an example company")}</h2>
           <p>{t("اختار نشاط وسنة مالية، واتعلم تجهيز الحسابات والأرصدة خطوة بخطوة.","Choose an activity and financial year, then learn how to set up balances.")}</p>
           <button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button></article>
@@ -354,6 +365,7 @@ export function TrialWorkspace() {
             <header><div><h2>{t("شركاتك التجريبية","Your example companies")}</h2><p>{t("دليل وفترات وقيود مستقلة لكل شركة على هذا المتصفح.","Each company has its own chart, periods and journals in this browser.")}</p></div>
               <div className="trial-actions"><button className="trial-secondary" onClick={()=>setWizard(true)}>{state.guided?.wizard?t("كمّل إعداد الشركة","Continue company setup"):t("إعداد شركة جديدة","Set up a new company")}</button>
                 <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true,true)}>{t("افتح شركة V7 المالية","Open the V7 finance example")}</button>
+                <button className="trial-secondary" disabled={busy} onClick={startAnnualSample}>{t("افتح عينة V7.1 لثلاث سنوات","Open the V7.1 three-year example")}</button>
                 <button className="trial-secondary" disabled={busy} onClick={()=>startSample(true)}>{t("افتح شركة V6 المتكاملة","Open the full V6 example")}</button></div></header>
               <ul className="trial-list">{state.companies.map(item=><li key={item.id}><div><strong>{item.name}</strong><small>{item.activity} · {item.year} · EGP</small></div>
                 <button className="trial-text" onClick={()=>item.id===company.id?navigate("settings"):changeCompany(item.id)}>
@@ -475,6 +487,7 @@ function Journals({state,entries,accounts,screen,opened,busy,t,apply,mode,save,s
   const opening=entries.find(entry=>entry.source==="OPENING");
   const detail=opened??(isOpening?opening:undefined);
   const commercial=detail?.source==="COMMERCIAL";
+  const annual=detail&&(isClosingTransfer(detail)||detail.lifecycle==="opening-carry");
   const commercialDocument=commercial?commercialBook(state)?.documents.find(item=>item.journalId===detail.id):undefined;
   const status=(key:string)=>statusNames[key]?localized(t,statusNames[key]):key;
   const selectable=entries.filter(entry=>(screen==="review"?["PENDING_APPROVAL","DRAFT"].includes(entry.status):screen==="posting"?["APPROVED","POSTED","REVERSED"].includes(entry.status):true)&&
@@ -503,28 +516,29 @@ function Journals({state,entries,accounts,screen,opened,busy,t,apply,mode,save,s
       <div className="trial-table" tabIndex={0}><table><thead><tr><th>{t("الحساب","Account")}</th><th>{t("مدين","Debit")}</th><th>{t("دائن","Credit")}</th><th>{t("التفاصيل","Details")}</th></tr></thead>
         <tbody>{detail.lines.map(line=><tr key={line.id}><td>{accountName(accounts.find(item=>item.id===line.accountId))}</td><td dir="ltr">{decimal(line.debitMinor)}</td><td dir="ltr">{decimal(line.creditMinor)}</td>
           <td><button className="trial-text" onClick={()=>openLedger(line.accountId)}>{t("الأستاذ","Ledger")}</button></td></tr>)}</tbody></table></div>
-      <Impact {...{accounts,t,state}} lines={detail.lines.map(line=>({accountId:line.accountId,debit:decimal(line.debitMinor),credit:decimal(line.creditMinor)}))} posted={isLedgerEntry(detail)} date={detail.date}/>
+      {annual ? <p>{t("يُدار اعتماد القيد من مركز الإقفال السنوي.","Manage approval for this journal in Annual accounting close.")}</p> :
+        <Impact {...{accounts,t,state}} lines={detail.lines.map(line=>({accountId:line.accountId,debit:decimal(line.debitMinor),credit:decimal(line.creditMinor)}))} posted={isLedgerEntry(detail)} date={detail.date}/>}
       <div className="trial-actions">
         {commercialDocument&&<button className="trial-secondary" onClick={()=>openCommercial(commercialDocument.id)}>{t("افتح المستند التجاري","Open commercial document")}</button>}
         {detail.reversalOfId&&<button className="trial-secondary" onClick={()=>select(detail.reversalOfId!)}>{t("القيد الأصلي","Original entry")}</button>}
         {detail.reversedById&&<button className="trial-secondary" onClick={()=>select(detail.reversedById!)}>{t("القيد العكسي","Reversal entry")}</button>}
         {detail.sourceDocumentId&&<button className="trial-secondary" onClick={()=>navigate("documents")}>{t("عرض مرفق العينة","Show sample attachment")}</button>}
-        {!commercial&&detail.status==="DRAFT"&&<button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"submit"))}>{t("إرسال للمراجعة","Submit for review")}</button>}
-        {!commercial&&detail.status==="PENDING_APPROVAL"&&<>
+        {!commercial&&!annual&&detail.status==="DRAFT"&&<button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"submit"))}>{t("إرسال للمراجعة","Submit for review")}</button>}
+        {!commercial&&!annual&&detail.status==="PENDING_APPROVAL"&&<>
           <button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"approve"))}>{t("محاكاة الاعتماد","Simulate approval")}</button>
           <button className="trial-secondary" disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"return"))}>{t("إرجاع لمسودة","Return to draft")}</button></>}
-        {!commercial&&detail.status==="APPROVED"&&confirm!==detail.id&&<button disabled={busy} onClick={()=>setConfirm(detail.id)}>{t("ترحيل القيد","Post entry")}</button>}
+        {!commercial&&!annual&&detail.status==="APPROVED"&&confirm!==detail.id&&<button disabled={busy} onClick={()=>setConfirm(detail.id)}>{t("ترحيل القيد","Post entry")}</button>}
         {isLedgerEntry(detail)&&<><button className="trial-secondary" onClick={()=>openLedger(detail.lines[0].accountId)}>{t("عرض دفتر الأستاذ","View general ledger")}</button>
           <button className="trial-secondary" onClick={()=>navigate("reports","trial")}>{t("عرض ميزان المراجعة","View trial balance")}</button>
           <button className="trial-secondary" onClick={()=>navigate("reports","position")}>{t("عرض أثر العملية على القوائم","View statement impact")}</button></>}
       </div>
-      {!commercial&&detail.status==="APPROVED"&&confirm===detail.id&&<div className="v2-callout">
+      {!commercial&&!annual&&detail.status==="APPROVED"&&confirm===detail.id&&<div className="v2-callout">
         <p>{t("ترحيل القيد يحدّث دفاتر الشركة وتقاريرها. راجع الأطراف والتاريخ قبل التأكيد.","Posting updates the company ledger and reports. Check both sides and the date before confirming.")}</p>
         <div className="trial-actions"><button disabled={busy} onClick={()=>void apply(next=>transition(next,detail.id,"post"),()=>setConfirm(""))}>{t("أكد الترحيل","Confirm posting")}</button>
         <button className="trial-secondary" onClick={()=>setConfirm("")}>{t("إلغاء","Cancel")}</button></div>
       </div>}
-      {!commercial&&detail.status==="DRAFT"&&detail.source!=="REVERSAL"&&<DraftEditor key={detail.id+":"+detail.revision} original={detail} opening={detail.source==="OPENING"} {...editor}/>}
-      {!commercial&&detail.status==="POSTED"&&detail.source!=="REVERSAL"&&!entries.some(entry=>entry.reversalOfId===detail.id)&&<details className="v2-glossary">
+      {!commercial&&!detail.lifecycle&&detail.status==="DRAFT"&&detail.source!=="REVERSAL"&&<DraftEditor key={detail.id+":"+detail.revision} original={detail} opening={detail.source==="OPENING"} {...editor}/>}
+      {!commercial&&!detail.lifecycle&&detail.status==="POSTED"&&detail.source!=="REVERSAL"&&!entries.some(entry=>entry.reversalOfId===detail.id)&&<details className="v2-glossary">
         <summary>{t("إنشاء قيد عكسي","Create reversal")}</summary>
         <form className="trial-fields" onSubmit={event=>onForm(event,form=>{
           let id="";void apply(next=>{id=draftReversal(next,detail.id,value(form,"date"),value(form,"reason")).id;},()=>select(id));

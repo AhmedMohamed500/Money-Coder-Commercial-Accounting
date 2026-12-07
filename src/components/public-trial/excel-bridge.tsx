@@ -19,6 +19,8 @@ const labels = {
   "v6-allocations": ["التوزيعات التحليلية", "Analytical allocations"], "v6-bank-statements": ["كشوف البنك الاصطناعية", "Synthetic bank statements"],
   "v7-budget": ["بنود الموازنة", "Budget lines"], "v7-adjustments": ["جداول التسويات", "Adjustment schedules"],
   "v7-cash-mapping": ["تصنيف التدفقات النقدية", "Cash-flow classifications"],
+  "v71-provisions": ["مسودات المخصصات", "Provision drafts"],
+  "v71-reversals": ["جدولة عكس الاستحقاقات", "Accrual reversal schedules"],
 } as const;
 type Template = BridgeTemplate | PlanningTemplate;
 type Batch = BridgeImport | PlanningBatch;
@@ -100,6 +102,8 @@ export function ExcelBridge({ state, apply, busy, t, remote }: { state: Trial; a
         <label>{t("ملف افتراضي", "Fictional file")}<input key={template} type="file" name="bridgeFile" accept=".xlsx,.csv"
           onChange={event => void open(event.target.files?.[0])}/></label>
       </div>
+      {template === "v71-provisions" && <p>{t("اكتب YES في أعمدة الحدث السابق والترجيح والقياس. نوع الالتزام legal أو constructive. الحفظ ينشئ مسودة قيد.",
+        "Enter YES for PastEvent, Probable and Reliable. Obligation is legal or constructive. The import creates journal drafts.")}</p>}
       {error && <p role="alert">{messages[error] ? localized(t, messages[error]) : t("تعذرت قراءة الملف أو التحقق منه.", "The file could not be read or validated.")}</p>}
       {staged && <p role="status">{t("الدفعة في انتظار اعتماد مستقل.", "Batch staged for independent approval.")}</p>}
     </section>

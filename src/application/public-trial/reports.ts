@@ -1,6 +1,9 @@
 import { buildReportCenter, buildReportLedger, trialColumns } from "@/application/demo/report-center";
 import { statementBalance } from "@/application/demo/reporting";
 import { decimal, type Trial } from "./ledger";
+import { isPostedJournal } from "@/application/accounting/rules";
+import { annualSpan } from "./annual-close";
+import { latestFinancialYear, reportPeriod } from "./v7-book";
 
 export const reportViews = ["dashboard", "journal", "ledger", "trial", "income", "position"] as const;
 export type ReportView = typeof reportViews[number];
@@ -16,7 +19,14 @@ const creditColumn: Label = ["دائن", "Credit"];
 const metrics: Label[] = [["الإيرادات", "Revenue"], ["المصروفات", "Expenses"], ["صافي الربح", "Net profit"], ["الأصول", "Assets"], ["الالتزامات", "Liabilities"], ["حقوق الملكية", "Equity"]];
 const trialLabels: Label[] = [["افتتاحي مدين","Opening debit"],["افتتاحي دائن","Opening credit"],["حركة مدين","Debit movement"],["حركة دائن","Credit movement"],["ختامي مدين","Closing debit"],["ختامي دائن","Closing credit"]];
 export function sandboxReports(state: Trial, periodId: string, accountId: string, view: ReportView, english: boolean) {
-  const data = buildReportCenter(state, state.companyId, state.financialPeriods.find(period => period.organizationId === state.companyId && period.id === periodId));
+  const company = state.companies.find(row => row.id === state.companyId);
+  const latest = latestFinancialYear(state);
+  const year = periodId.startsWith("year-") ? Number(periodId.slice(5)) : latest;
+  const yearRange = company && Number.isInteger(year) && year >= company.year && year <= latest &&
+    (periodId.startsWith("year-") || !periodId && latest !== company.year);
+  const period = yearRange ? reportPeriod(state, annualSpan(state, year)) :
+    state.financialPeriods.find(period => period.organizationId === state.companyId && period.id === periodId);
+  const data = buildReportCenter(state, state.companyId, period);
   const accounts = state.accounts.filter(account => account.organizationId === state.companyId && account.postingAllowed);
   const account = accounts.find(item => item.id === accountId);
   const accountName = (id: string) => { const item = accounts.find(row => row.id === id); return item ? item.code + " · " + item.name : "—"; };
@@ -27,10 +37,13 @@ export function sandboxReports(state: Trial, periodId: string, accountId: string
   if (view === "dashboard") {
     report = { columns: [["المؤشر", "Indicator"], amountColumn], rows: metrics.map((label, index) => ({ cells: [label[english ? 1 : 0], values[index]] })) };
   } else if (view === "journal") {
+    const carry = state.journals.filter(entry => entry.organizationId === state.companyId && entry.lifecycle === "opening-carry" && isPostedJournal(entry) &&
+      (!period || entry.date >= period.startsAt && entry.date <= period.endsAt));
+    const entries = [...data.periodEntries, ...carry].sort((a, b) => a.date.localeCompare(b.date) || Number(b.lifecycle === "opening-carry") - Number(a.lifecycle === "opening-carry") || a.reference.localeCompare(b.reference));
     report = { columns: [dateColumn, refColumn, accountColumn, ["البيان", "Description"], debitColumn, creditColumn],
-      rows: data.periodEntries.flatMap(entry => entry.lines.filter(line => !account || line.accountId === account.id).map(line => ({
+      rows: entries.flatMap(entry => entry.lines.filter(line => !account || line.accountId === account.id).map(line => ({
         entryId: entry.id, accountId: line.accountId, documentId: entry.sourceDocumentId,
-        cells: [entry.date, entry.reference, accountName(line.accountId), entry.memo, line.debitMinor, line.creditMinor],
+        cells: [entry.date, entry.reference, accountName(line.accountId), entry.memo + (entry.lifecycle === "opening-carry" && entry.status === "REVERSED" ? (english ? " · Voided" : " · ملغى") : ""), line.debitMinor, line.creditMinor],
       }))) };
   } else if (view === "ledger") {
     report = { columns: [dateColumn, refColumn, ["البيان", "Description"], debitColumn, creditColumn, ["الرصيد الصافي", "Net running balance"]],

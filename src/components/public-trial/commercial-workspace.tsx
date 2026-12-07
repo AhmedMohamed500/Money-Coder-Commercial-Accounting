@@ -5,6 +5,7 @@ import { commercialBook, commercialEntry, commercialFindings, commercialReport, 
 import { commercialKinds, type CommercialAction, type CommercialDocument, type CommercialKind, type CompanyCommercialBook, type DocumentInput,
   type InvoiceFormLine, type PartyKind, type TaxTreatment, type Treasury } from "@/application/public-trial/commercial-types";
 import { activeCompany, decimal, type JournalAction, type Trial } from "@/application/public-trial/ledger";
+import { latestFinancialYear } from "@/application/public-trial/v7-book";
 import { inventoryBook, stockScale } from "@/application/public-trial/inventory";
 import { onForm, value } from "./editor";
 import { accountName } from "./guided-views";
@@ -73,7 +74,7 @@ export function CommercialWorkspace({ state, t, busy, dispatch, access, focusDoc
   const book = commercialBook(state);
   const [panel, setPanel] = useState<Panel>("documents");
   const [selected, setSelected] = useState(focusDocument ?? "");
-  const [through, setThrough] = useState(`${company.year}-12-31`);
+  const [through, setThrough] = useState(`${latestFinancialYear(state)}-12-31`);
   const [filter, setFilter] = useState("");
   const showDocument = (id: string) => { setPanel("documents"); setFilter(""); setSelected(id); };
 

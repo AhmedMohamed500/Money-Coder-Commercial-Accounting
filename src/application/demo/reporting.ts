@@ -1,5 +1,5 @@
 import type { Account, DemoReport, LedgerState, OrganizationId, TrialBalanceRow } from "@/domain/demo/types";
-import { isLedgerEntry, naturalSignedBalance } from "@/application/accounting/rules";
+import { isClosingTransfer, isLedgerEntry, naturalSignedBalance } from "@/application/accounting/rules";
 
 export interface AccountBalance {
   account: Account;
@@ -13,10 +13,11 @@ export function statementBalance({ account, balanceMinor }: AccountBalance) {
   return balanceMinor * account.statementSign;
 }
 
-export function buildAccountBalances(state: LedgerState, organizationId: OrganizationId, range?: { from?: string; to?: string }): AccountBalance[] {
+export function buildAccountBalances(state: LedgerState, organizationId: OrganizationId, range?: { from?: string; to?: string }, operatingOnly = false): AccountBalance[] {
   const accounts = state.accounts.filter(account => account.organizationId === organizationId);
   const totals = new Map<string, { debit: number; credit: number }>();
-  for (const entry of state.journals.filter(item => item.organizationId === organizationId && isLedgerEntry(item) && (!range?.from || item.date >= range.from) && (!range?.to || item.date <= range.to))) {
+  for (const entry of state.journals.filter(item => item.organizationId === organizationId && isLedgerEntry(item) &&
+    (!operatingOnly || !isClosingTransfer(item)) && (!range?.from || item.date >= range.from) && (!range?.to || item.date <= range.to))) {
     for (const line of entry.lines) {
       const current = totals.get(line.accountId) ?? { debit: 0, credit: 0 };
       current.debit += line.debitMinor;
@@ -34,6 +35,8 @@ export function buildAccountBalances(state: LedgerState, organizationId: Organiz
 export function buildDemoReport(state: LedgerState, organizationId: OrganizationId, range?: { from?: string; to?: string }): DemoReport {
   const accounts = state.accounts.filter(account => account.organizationId === organizationId);
   const balances = buildAccountBalances(state, organizationId, range);
+  const operating = state.journals.some(entry => entry.organizationId === organizationId && isClosingTransfer(entry) && isLedgerEntry(entry))
+    ? buildAccountBalances(state, organizationId, range, true) : balances;
 
   const trialBalance: TrialBalanceRow[] = accounts.map(account => {
     const balance = balances.find(item => item.account.id === account.id)!;
@@ -41,7 +44,7 @@ export function buildDemoReport(state: LedgerState, organizationId: Organization
   }).filter(row => row.debitMinor || row.creditMinor);
 
   const balanceFor = (account: Account) => {
-    const balance = balances.find(item => item.account.id === account.id);
+    const balance = operating.find(item => item.account.id === account.id);
     return balance ? statementBalance(balance) : 0;
   };
   const sumType = (type: Account["type"]) => accounts.filter(account => account.type === type && account.postingAllowed).reduce((sum, account) => sum + balanceFor(account), 0);
@@ -54,7 +57,7 @@ export function buildDemoReport(state: LedgerState, organizationId: Organization
     .reduce((sum, balance) => sum + statementBalance(balance), 0);
   const assetsMinor = positionTotal("ASSET");
   const liabilitiesMinor = positionTotal("LIABILITY");
-  const cumulativeProfit = range?.from ? positionTotal("REVENUE") - positionTotal("EXPENSE") : profitMinor;
+  const cumulativeProfit = positionTotal("REVENUE") - positionTotal("EXPENSE");
   const equityMinor = positionTotal("EQUITY") + cumulativeProfit;
   return { revenueMinor, expenseMinor, profitMinor, assetsMinor, liabilitiesMinor, equityMinor, trialBalance };
 }

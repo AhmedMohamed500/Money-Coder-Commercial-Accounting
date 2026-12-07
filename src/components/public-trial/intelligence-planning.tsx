@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { activeCompany, decimal, parseAmount } from "@/application/public-trial/ledger";
 import { financeBook } from "@/application/public-trial/finance-book";
-import { intelligence, scopedAccounts, type AdjustmentKind } from "@/application/public-trial/v7-book";
+import { intelligence, latestFinancialYear, scopedAccounts, type AdjustmentKind } from "@/application/public-trial/v7-book";
+import { annualSpan } from "@/application/public-trial/annual-close";
 import { addAdjustment, adjustmentRows, approveBudget, budgetActuals, cancelAdjustment, createBudget, draftAdjustment, setBudgetLine } from "@/application/public-trial/v7-planning";
 import { approveClose, closePeriods, closeReadiness, manualCloseItems, reopenClose, type CloseCycle } from "@/application/public-trial/v7-close";
 import { AccountField, FinanceForm, FinanceMetrics, FinanceTable, JournalLink, Options, formText, money } from "./finance-v6-ui";
@@ -15,7 +16,7 @@ const plans: Record<AdjustmentKind, Pair> = {
   prepaid: ["مصروفات مدفوعة مقدمًا", "Prepaid expenses"], deferred: ["إيرادات مؤجلة", "Deferred revenue"],
   "accrued-expense": ["مصروفات مستحقة", "Accrued expenses"], "accrued-revenue": ["إيرادات مستحقة", "Accrued revenue"],
 };
-const checks: Record<string, Pair> = {
+export const closeCheckNames: Record<string, Pair> = {
   cash: ["مطابقة النقدية", "Cash reconciled"], bank: ["مطابقة البنك", "Bank reconciled"],
   customers: ["مطابقة العملاء", "Customers reconciled"], suppliers: ["مطابقة الموردين", "Suppliers reconciled"],
   inventory: ["مطابقة المخزون", "Inventory reconciled"], "fixed-assets": ["مطابقة الأصول", "Fixed assets reconciled"],
@@ -37,6 +38,8 @@ const issueNames: Record<string, Pair> = {
   recognition: ["تسوية مستحقة غير مثبتة", "Recognition due"], "unallocated-expense": ["مصروف غير موزع", "Unallocated expense"],
   "unassigned-branch": ["نشاط دون فرع", "Activity without branch"], "over-budget": ["تجاوز موازنة مركز", "Cost center budget overrun"],
   "possible-duplicate-bank-charge": ["احتمال تكرار رسوم بنك", "Possible duplicate bank charge"],
+  "provision-difference": ["فرق مطابقة المخصصات", "Provision reconciliation difference"],
+  "scheduled-reversal": ["قيد عكسي مجدول مستحق", "Scheduled reversal due"],
 };
 
 function DimensionFields({ state, t }: Pick<IntelligenceProps, "state" | "t">) {
@@ -105,7 +108,7 @@ export function BudgetCenter(props: IntelligenceProps) {
   const book = intelligence(state);
   const [selection, setSelection] = useState("");
   const selected = book.budgets.find(row => row.id === selection) ?? book.budgets.at(-1);
-  const span = { from: company.openingDate, through: `${company.year}-12-31` };
+  const span = annualSpan(state, latestFinancialYear(state));
   const fiscalMonths = state.financialPeriods.filter(row => row.organizationId === state.companyId && row.endsAt >= company.openingDate);
   const accounts = scopedAccounts(state).filter(row => row.active && (["REVENUE", "EXPENSE"].includes(row.type) || row.statementGroup === "NON_CURRENT_ASSET" && row.normalBalance === "DEBIT"));
   const finance = financeBook(state);
@@ -186,7 +189,7 @@ export function FinancialClose({ state, t, busy, apply, openJournal }: Intellige
               preparer: formText(form, "preparer"), reviewer: formText(form, "reviewer"), evidence: formText(form, "evidence"), checklist: manual,
             }); }, () => setManual([]))}>
             {manualCloseItems.map(item => <label key={item}><span><input type="checkbox" checked={manual.includes(item)}
-              onChange={event => { const checked = event.target.checked; setManual(current => checked ? [...current, item] : current.filter(value => value !== item)); }}/>{localized(t, checks[item])}</span></label>)}
+              onChange={event => { const checked = event.target.checked; setManual(current => checked ? [...current, item] : current.filter(value => value !== item)); }}/>{localized(t, closeCheckNames[item])}</span></label>)}
             <label>{t("المعدّ", "Prepared by")}<input name="preparer" required minLength={3}/></label>
             <label>{t("المراجع", "Reviewed by")}<input name="reviewer" required minLength={3}/></label>
             <label>{t("مرجع دليل الإقفال", "Closing evidence reference")}<input name="evidence" required minLength={8} maxLength={240}/></label>

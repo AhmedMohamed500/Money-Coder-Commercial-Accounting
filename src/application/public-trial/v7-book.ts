@@ -1,9 +1,10 @@
-import { isLedgerEntry } from "@/application/accounting/rules";
+import { isClosingTransfer, isLedgerEntry } from "@/application/accounting/rules";
 import type { FinancialPeriod } from "@/domain/accounting/types";
 import type { JournalEntry } from "@/domain/demo/types";
 import { activeCompany, TrialError, type Trial } from "./ledger";
 import { validFinanceDate } from "./v6-math";
 import type { PlanningTemplate } from "./v7-import";
+import type { AnnualCycle, Provision, ScheduledReversal } from "./annual-types";
 
 export type FlowGroup = "operating" | "investing" | "financing";
 export type Span = { from: string; through: string };
@@ -20,6 +21,9 @@ export type IntelligenceBook = {
   cashAccounts: string[]; flowOverrides: Record<string, FlowGroup>; flowMappings: Record<string, FlowGroup>;
   adjustments: AdjustmentPlan[]; budgets: BudgetVersion[]; closes: CloseRecord[];
   imports?: { fingerprint: string; template: PlanningTemplate; count: number; at: string }[];
+  annual?: AnnualCycle[];
+  provisions?: Provision[];
+  reversals?: ScheduledReversal[];
 };
 
 const empty = (): IntelligenceBook => ({ cashAccounts: [], flowOverrides: {}, flowMappings: {}, adjustments: [], budgets: [], closes: [] });
@@ -31,11 +35,16 @@ export function writeIntelligence(state: Trial) {
 export function required(value: unknown, code = "V7_FIELDS"): asserts value {
   if (!value) throw new TrialError(code);
 }
-export function checkedSpan(state: Trial, span: Span) {
+export function checkedSpan(state: Trial, span: Span, lastYear = latestFinancialYear(state)) {
   const company = activeCompany(state);
   required(company && validFinanceDate(span.from) && validFinanceDate(span.through) &&
-    span.from >= company.openingDate && span.through >= span.from && span.through <= `${company.year}-12-31`);
+    span.from >= company.openingDate && span.through >= span.from && span.through <= `${lastYear}-12-31`);
   return span;
+}
+export function latestFinancialYear(state: Trial) {
+  const first = activeCompany(state)?.year ?? 0;
+  return (intelligence(state).annual ?? []).reduce((year, cycle) =>
+    cycle.opening?.postedAt && !cycle.voidedAt ? Math.max(year, cycle.year + 1) : year, first);
 }
 export function reportPeriod(state: Trial, span: Span): FinancialPeriod {
   checkedSpan(state, span);
@@ -43,7 +52,7 @@ export function reportPeriod(state: Trial, span: Span): FinancialPeriod {
     status: "OPEN", reopeningRequiresApproval: true };
 }
 export function postedEntries(state: Trial, through: string, from?: string) {
-  return state.journals.filter(row => row.organizationId === state.companyId && isLedgerEntry(row) && row.date <= through && (!from || row.date >= from));
+  return state.journals.filter(row => row.organizationId === state.companyId && isLedgerEntry(row) && !isClosingTransfer(row) && row.date <= through && (!from || row.date >= from));
 }
 export function scopedAccounts(state: Trial) {
   return state.accounts.filter(row => row.organizationId === state.companyId && row.postingAllowed);

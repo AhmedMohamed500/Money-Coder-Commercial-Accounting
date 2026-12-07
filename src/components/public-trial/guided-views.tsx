@@ -6,6 +6,7 @@ import { isLedgerEntry } from "@/application/accounting/rules";
 import { postedBalance, roleOf, type Pair } from "@/application/public-trial/guidance";
 import { acknowledge, addDocument, closePeriod, decimal, findings, removeDocument, saveAccount, type Trial } from "@/application/public-trial/ledger";
 import { asCsv, reportViews, sandboxReports, type ReportView } from "@/application/public-trial/reports";
+import { latestFinancialYear } from "@/application/public-trial/v7-book";
 import type { Account, JournalEntry } from "@/domain/demo/types";
 import { AccountEditor, attachmentLabel, onForm, value } from "./editor";
 import { classNames, localized, messages, statusNames, type Translate } from "./labels";
@@ -178,6 +179,8 @@ export function Reports({state,accounts,report,period,account,choose,changePerio
   const matching=needle?data.report.rows.filter(row=>row.cells.some(cell=>(typeof cell==="number"?decimal(cell):cell).toLocaleLowerCase().includes(needle))):data.report.rows;
   const company=state.companies.find(item=>item.id===state.companyId);
   const periods=state.financialPeriods.filter(item=>item.organizationId===state.companyId);
+  const latest=latestFinancialYear(state);
+  const years=company ? Array.from({length:latest-company.year+1},(_,index)=>company.year+index) : [];
   function download(){
     const blob=new Blob([asCsv({...data.report,rows:matching},english)],{type:"text/csv;charset=utf-8"});
     const href=URL.createObjectURL(blob);const a=document.createElement("a");a.href=href;a.download="money-coder-"+report+".csv";
@@ -188,7 +191,8 @@ export function Reports({state,accounts,report,period,account,choose,changePerio
       <div className="trial-actions" aria-label={t("اختيار التقرير","Choose a report")}>{reportViews.map(view=>
         <button key={view} className="trial-secondary" aria-pressed={view===report} onClick={()=>{setDetailId("");choose(view);}}>{localized(t,reportNames[view])}</button>)}</div>
       <div className="trial-fields"><label>{t("فترة التقرير","Report period")}<select value={period} onChange={event=>changePeriod(event.target.value)}>
-        <option value="">{t("السنة كاملة","Full year")}</option>{periods.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+        <option value="">{t("السنة كاملة","Full year")}</option>{years.length>1&&years.map(year=><option key={year} value={`year-${year}`}>{year}</option>)}
+        {periods.filter(item=>Number(item.endsAt.slice(0,4))<=latest).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         {["journal","ledger","trial"].includes(report)&&<label>{t("حساب التقرير","Report account")}<select value={account} onChange={event=>changeAccount(event.target.value)}>
           <option value="">{report==="ledger"?t("اختر حسابًا","Choose an account"):t("كل الحسابات","All accounts")}</option>
           {accounts.filter(item=>item.postingAllowed).map(item=><option key={item.id} value={item.id}>{accountName(item)}</option>)}</select></label>}
@@ -199,7 +203,7 @@ export function Reports({state,accounts,report,period,account,choose,changePerio
         <button className="trial-secondary" onClick={()=>window.print()}><Printer aria-hidden/>{t("طباعة / PDF","Print / PDF")}</button></div>
     </section>
     <section className="trial-card trial-report">
-      <header><div><h2>{localized(t,reportNames[report])}</h2><p>{company?.name} · {periods.find(item=>item.id===period)?.name??company?.year} · EGP · {t("قيود مرحّلة فقط","Posted entries only")}</p></div></header>
+      <header><div><h2>{localized(t,reportNames[report])}</h2><p>{company?.name} · {period.startsWith("year-")?period.slice(5):periods.find(item=>item.id===period)?.name??latest} · EGP · {t("قيود مرحّلة فقط","Posted entries only")}</p></div></header>
       <Numbers metrics={data.metrics}/>
       <p className="trial-reconcile" data-valid={data.checks.trial&&data.checks.position}><CircleCheck aria-hidden/>
         {data.checks.trial&&data.checks.position?t("ميزان المراجعة متوازن، والأصول = الالتزامات + حقوق الملكية.","Trial balance reconciles. Assets = liabilities + equity."):t("تحتاج الأرصدة إلى مراجعة.","The balances need review.")}
